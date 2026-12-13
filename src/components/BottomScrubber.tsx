@@ -81,9 +81,9 @@ export const BottomScrubber: React.FC<BottomScrubberProps> = ({
   };
 
   return (
-    <div className="z-30 shrink-0 border-t border-white/10 bg-[#0b0910] text-white select-none">
+    <div className="lenta-bottom-ruler z-30 shrink-0 text-white select-none">
       {/* Upper Dynamic Date Ruler Synced with Viewport Columns */}
-      <div className="relative h-7 overflow-hidden border-b border-white/10 bg-[#181422]">
+      <div className="relative h-7 overflow-hidden border-b border-white/10">
         {columns.map((col) => (
           <div
             key={col.key}
@@ -91,8 +91,8 @@ export const BottomScrubber: React.FC<BottomScrubberProps> = ({
             style={{
               left: `${col.leftPct}%`,
               width: `${col.widthPct}%`,
-              backgroundColor: col.isMajor ? timeline.look.primaryColor : 'transparent',
-              color: col.isMajor ? '#130e1c' : 'rgba(255,255,255,0.72)',
+              backgroundColor: 'transparent',
+              color: col.isMajor ? '#e1ecf7' : 'rgba(190,207,224,0.78)',
               fontWeight: col.isMajor ? 700 : 500,
             }}
           >
@@ -125,7 +125,7 @@ export const BottomScrubber: React.FC<BottomScrubberProps> = ({
             onCenterYearChange(Math.max(startYear, centerYear - step));
           }
         }}
-        className="relative h-12 cursor-ew-resize overflow-hidden bg-[#09080d] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+        className="lenta-overview-rail relative h-11 cursor-ew-resize overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
       >
         {/* Period colored ribbons along minimap */}
         {timeline.periods.map((period) => {
@@ -173,7 +173,7 @@ export const BottomScrubber: React.FC<BottomScrubberProps> = ({
             <div
               key={story.id}
               title={story.title}
-              className="pointer-events-none absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-black/60"
+              className="pointer-events-none absolute top-1/2 h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-sm"
               style={{
                 left: `${pct}%`,
                 backgroundColor: color,
@@ -185,7 +185,7 @@ export const BottomScrubber: React.FC<BottomScrubberProps> = ({
         {/* Draggable Viewport Frame Window (iconic screenshot slider box!) */}
         <div
           data-testid="scrubber-thumb"
-          className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-[3px] border-2 border-white/85 bg-white/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)] transition-[left,width] duration-75"
+          className="lenta-overview-window pointer-events-none absolute top-0.5 bottom-0.5"
           style={{
             left: `${thumbLeftPct}%`,
             width: `${thumbWidthPct}%`,
