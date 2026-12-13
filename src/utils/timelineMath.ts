@@ -287,10 +287,26 @@ export function getActivePeriod(periods: Period[], centerYear: number): Period |
 
 /**
  * Generates clean CSV text of timeline stories for Export.
+ * Uses semicolon delimiter for better compatibility with RU Excel locale.
  */
 export function exportTimelineToCsv(timeline: TimelineData): string {
   const catMap = new Map(timeline.categories.map((c) => [c.id, c.title]));
-  const header = ['Заголовок', 'Год', 'Месяц', 'День', 'Эра', 'Категория', 'Введение', 'Ссылка', 'Теги'];
+  const header = [
+    'Заголовок',
+    'Год начала',
+    'Месяц начала',
+    'День начала',
+    'Эра начала',
+    'Год окончания',
+    'Месяц окончания',
+    'День окончания',
+    'Эра окончания',
+    'Категория',
+    'Введение',
+    'Подробный текст',
+    'Ссылка',
+    'Теги',
+  ];
   const escapeCsv = (val: string | number | null | undefined): string => {
     const s = String(val ?? '');
     if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
@@ -305,11 +321,16 @@ export function exportTimelineToCsv(timeline: TimelineData): string {
       story.startDate.month ?? '',
       story.startDate.day ?? '',
       story.startDate.era === 'BC' ? 'до н.э.' : 'н.э.',
+      story.endDate?.year ?? '',
+      story.endDate?.month ?? '',
+      story.endDate?.day ?? '',
+      story.endDate ? (story.endDate.era === 'BC' ? 'до н.э.' : 'н.э.') : '',
       catMap.get(story.categoryId) ?? '',
       story.intro,
+      story.body,
       story.link,
       story.tags.join('; '),
-    ].map(escapeCsv).join(','));
+    ].map(escapeCsv).join(';'));
 
-  return '\uFEFF' + [header.join(','), ...rows].join('\n');
+  return '\uFEFF' + [header.join(';'), ...rows].join('\n');
 }

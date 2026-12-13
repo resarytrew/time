@@ -38,6 +38,7 @@ import type {
   TimelineLook,
   TimelineSettings,
 } from './types/timeline';
+import { dateToDecimalYear } from './utils/dateUtils';
 
 function computeInitialCenterYear(tl: TimelineData): number {
   const sorted = [...tl.stories].sort((a, b) => a.sortKey - b.sortKey);
@@ -51,6 +52,167 @@ function computeInitialCenterYear(tl: TimelineData): number {
     return new Date().getFullYear();
   }
   return tl.startYear + (tl.endYear - tl.startYear) * 0.2;
+}
+
+function syncTimelineUrl(timelineId: string | null) {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (timelineId && timelineId !== 'demo_space_history') {
+    url.searchParams.set('timeline', timelineId);
+  } else {
+    url.searchParams.delete('timeline');
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== current) {
+    window.history.replaceState({}, '', next);
+  }
+}
+
+function isLocalOnlyTimeline(tl: TimelineData): boolean {
+  return Boolean(tl.isDemo || tl.ownerId === 'guest' || tl.ownerId === 'demo');
+}
+
+function clampStr(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function sanitizeImportedTimeline(
+  imported: unknown,
+  current: TimelineData,
+  currentUserId: string
+): TimelineData | null {
+  if (!imported || typeof imported !== 'object') return null;
+  const container = imported as Record<string, unknown>;
+  const candidate =
+    container.timeline && typeof container.timeline === 'object'
+      ? (container.timeline as Partial<TimelineData>)
+      : (container as Partial<TimelineData>);
+  const raw = candidate as Partial<TimelineData> & { stories?: unknown[]; categories?: unknown[]; periods?: unknown[] };
+  if (typeof raw.title !== 'string' || !Array.isArray(raw.stories)) return null;
+
+  const base = createBlankTimeline(current.ownerId, current.ownerName || 'Автор', raw.title || current.title);
+  const categoriesRaw = Array.isArray(raw.categories) ? raw.categories : base.categories;
+  const periodsRaw = Array.isArray(raw.periods) ? raw.periods : base.periods;
+
+  const categories: Category[] = categoriesRaw
+    .filter((c): c is Category => Boolean(c && typeof c === 'object'))
+    .slice(0, 20)
+    .map((c, idx) => ({
+      id: clampStr((c as Category).id, 128) || `cat_${idx + 1}`,
+      title: clampStr((c as Category).title, 120) || `Категория ${idx + 1}`,
+      color: clampStr((c as Category).color, 32) || '#a478db',
+      description: clampStr((c as Category).description, 400),
+    }));
+
+  const safeCategoryIds = new Set(categories.map((c) => c.id));
+  const fallbackCategoryId = categories[0]?.id || '';
+
+  const periods: Period[] = periodsRaw
+    .filter((p): p is Period => Boolean(p && typeof p === 'object'))
+    .slice(0, 30)
+    .map((p, idx) => {
+      const pp = p as Period;
+      const startDate = pp.startDate && typeof pp.startDate === 'object'
+        ? pp.startDate
+        : { year: current.startYear, month: 1, day: 1, era: 'AD' as const };
+      const endDate = pp.endDate && typeof pp.endDate === 'object'
+        ? pp.endDate
+        : startDate;
+      return {
+        id: clampStr(pp.id, 128) || `per_${idx + 1}`,
+        title: clampStr(pp.title, 160) || `Период ${idx + 1}`,
+        startDate,
+        endDate,
+        color: clampStr(pp.color, 32) || '#a478db',
+        description: clampStr(pp.description, 500),
+      };
+    });
+
+  const stories: Story[] = (raw.stories as unknown[])
+    .filter((s): s is Story => Boolean(s && typeof s === 'object'))
+    .slice(0, 500)
+    .map((s, idx) => {
+      const ss = s as Story;
+      const startDate = ss.startDate && typeof ss.startDate === 'object'
+        ? ss.startDate
+        : { year: new Date().getFullYear(), month: 1, day: 1, era: 'AD' as const };
+      const endDate = ss.endDate && typeof ss.endDate === 'object' ? ss.endDate : null;
+      const sortKey = isFiniteNumber(ss.sortKey) ? ss.sortKey : dateToDecimalYear(startDate);
+      const media = Array.isArray(ss.media)
+        ? ss.media.slice(0, 12).map((m: any, mIdx: number) => ({
+            id: clampStr(m?.id, 128) || `m_${idx + 1}_${mIdx + 1}`,
+            type: (m?.type === 'video' || m?.type === 'audio' ? m.type : 'image') as Story['media'][number]['type'],
+            url: clampStr(m?.url, 1000),
+            caption: clampStr(m?.caption, 300),
+            credit: clampStr(m?.credit, 160),
+            index: isFiniteNumber(m?.index) ? m.index : mIdx + 1,
+          }))
+        : [];
+      return {
+        id: clampStr(ss.id, 128) || `st_${idx + 1}_${Date.now().toString(36)}`,
+        timelineId: current.id,
+        authorId: currentUserId || current.ownerId || 'guest',
+        title: clampStr(ss.title, 200) || 'Без названия',
+        intro: clampStr(ss.intro, 1200),
+        body: clampStr(ss.body, 12000),
+        startDate,
+        endDate,
+        sortKey,
+        categoryId: safeCategoryIds.has(ss.categoryId) ? ss.categoryId : fallbackCategoryId,
+        tags: Array.isArray(ss.tags) ? ss.tags.slice(0, 15).map((t) => clampStr(t, 40)).filter(Boolean) : [],
+        link: clampStr(ss.link, 1000),
+        media,
+      };
+    });
+
+  const lookRaw = (raw.look && typeof raw.look === 'object') ? raw.look as Partial<TimelineLook> : {};
+  const settingsRaw = (raw.settings && typeof raw.settings === 'object') ? raw.settings as Partial<TimelineSettings> : {};
+
+  const merged: TimelineData = {
+    ...base,
+    ...raw,
+    id: current.id,
+    ownerId: current.ownerId,
+    ownerName: current.ownerName,
+    isDemo: false,
+    title: clampStr(raw.title, 160) || current.title,
+    intro: clampStr(raw.intro, 1000),
+    about: clampStr(raw.about, 5000),
+    introImage: clampStr(raw.introImage, 1000),
+    opensAt: (raw.opensAt === 'last' || raw.opensAt === 'start' || raw.opensAt === 'today' || raw.opensAt === 'first')
+      ? raw.opensAt
+      : current.opensAt,
+    startYear: isFiniteNumber(raw.startYear) ? raw.startYear : current.startYear,
+    endYear: isFiniteNumber(raw.endYear) ? raw.endYear : current.endYear,
+    privacy: (raw.privacy === 'public' || raw.privacy === 'unlisted' || raw.privacy === 'private')
+      ? raw.privacy
+      : current.privacy,
+    groupEditEnabled: Boolean(raw.groupEditEnabled),
+    look: { ...base.look, ...current.look, ...lookRaw },
+    settings: { ...base.settings, ...current.settings, ...settingsRaw },
+    categories: categories.length > 0 ? categories : base.categories,
+    periods,
+    stories,
+  };
+
+  // Ensure stories remain within the declared range for a sensible default view.
+  if (merged.stories.length > 0) {
+    const years = merged.stories.map((s) => s.sortKey);
+    const minY = Math.floor(Math.min(...years));
+    const maxY = Math.ceil(Math.max(...years));
+    if (merged.startYear > minY) merged.startYear = minY - 1;
+    if (merged.endYear < maxY) merged.endYear = maxY + 1;
+  }
+  if (merged.endYear <= merged.startYear) {
+    merged.endYear = merged.startYear + 1;
+  }
+
+  return merged;
 }
 
 export default function App() {
@@ -97,10 +259,11 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatusText, setSaveStatusText] = useState('Сохранено');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [pendingAction, setPendingAction] = useState<(() => void | Promise<void>) | null>(null);
 
   const [groupCode, setGroupCode] = useState('');
   const [editors, setEditors] = useState<TimelineEditorMember[]>([]);
+  const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
 
   const isDirty = useMemo(
     () => JSON.stringify(draftTimeline) !== JSON.stringify(savedTimeline),
@@ -108,13 +271,16 @@ export default function App() {
   );
 
   const isOwner = Boolean(
-    draftTimeline.isDemo ||
-      draftTimeline.ownerId === 'guest' ||
-      draftTimeline.ownerId === 'demo' ||
+    isLocalOnlyTimeline(draftTimeline) ||
       (user && draftTimeline.ownerId === user.uid)
   );
 
-  const canEdit = Boolean(!isEmbedMode && (isOwner || draftTimeline.groupEditEnabled));
+  const isGroupEditableByCurrentUser = Boolean(
+    !isOwner && user && draftTimeline.groupEditEnabled && !draftTimeline.isDemo
+  );
+
+  const canEdit = Boolean(!isEmbedMode && (isOwner || isGroupEditableByCurrentUser));
+  const canEditTimelineMeta = Boolean(!isEmbedMode && isOwner);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -122,6 +288,18 @@ export default function App() {
       setToastMessage((cur) => (cur === msg ? null : cur));
     }, 3200);
   }, []);
+
+  const reportError = useCallback((err: unknown, fallback: string) => {
+    console.error(fallback, err);
+    const message = err instanceof Error && err.message ? err.message : fallback;
+    showToast(message);
+  }, [showToast]);
+
+  const executeAction = useCallback((action: () => void | Promise<void>) => {
+    void Promise.resolve()
+      .then(action)
+      .catch((err) => reportError(err, 'Не удалось выполнить действие.'));
+  }, [reportError]);
 
   // Warn browser tab close when unsaved changes exist
   useEffect(() => {
@@ -144,7 +322,11 @@ export default function App() {
           await syncUserProfile(nextUser);
           const cloudList = await fetchUserTimelines(nextUser.uid);
           const demo = createDemoTimeline();
-          setUserTimelines([demo, ...cloudList]);
+          const locals = loadLocalTimelines().filter(
+            (t) => !t.isDemo && t.id !== 'demo_space_history' && t.ownerId === 'guest'
+          );
+          const mergedLocals = locals.filter((l) => !cloudList.some((c) => c.id === l.id));
+          setUserTimelines([demo, ...cloudList, ...mergedLocals]);
         } catch (err) {
           console.error('Failed to sync user profile or timelines:', err);
         }
@@ -152,6 +334,21 @@ export default function App() {
         const locals = loadLocalTimelines();
         const hasDemo = locals.some((t) => t.id === 'demo_space_history');
         setUserTimelines(hasDemo ? locals : [createDemoTimeline(), ...locals]);
+
+        // If we were viewing a cloud timeline, fall back to a safe local/demo view on sign-out.
+        setSavedTimeline((prevSaved) => {
+          if (isLocalOnlyTimeline(prevSaved)) return prevSaved;
+          const demo = locals.find((t) => t.id === 'demo_space_history') || createDemoTimeline();
+          setDraftTimeline(demo);
+          setLastSyncedAtMs(null);
+          setCenterYear(computeInitialCenterYear(demo));
+          setSelectedStoryId(null);
+          setModalStoryId(null);
+          setGroupCode('');
+          setEditors([]);
+          syncTimelineUrl(demo.id);
+          return demo;
+        });
       }
     });
     return unsubscribe;
@@ -162,23 +359,38 @@ export default function App() {
     if (!authReady || !requestedTimelineId || requestedTimelineId === 'demo_space_history') {
       return;
     }
+    // If it was found locally, initial state already loaded it.
+    const localMatch = loadLocalTimelines().some((t) => t.id === requestedTimelineId);
+    if (localMatch) return;
+
     let cancelled = false;
     (async () => {
       try {
         const fetched = await fetchTimelineWithStories(requestedTimelineId);
-        if (fetched && !cancelled) {
-          setSavedTimeline(fetched);
-          setDraftTimeline(fetched);
-          setCenterYear(computeInitialCenterYear(fetched));
+        if (cancelled) return;
+        if (fetched) {
+          setSavedTimeline(fetched.timeline);
+          setDraftTimeline(fetched.timeline);
+          setLastSyncedAtMs(fetched.updatedAtMs);
+          setCenterYear(computeInitialCenterYear(fetched.timeline));
+          setSelectedStoryId(null);
+          setModalStoryId(null);
+          syncTimelineUrl(fetched.timeline.id);
+        } else {
+          showToast('Шкала по ссылке не найдена или недоступна.');
+          syncTimelineUrl(null);
         }
       } catch (err) {
-        console.error('Could not load requested timeline:', err);
+        if (!cancelled) {
+          console.error('Could not load requested timeline:', err);
+          showToast('Не удалось загрузить шкалу по ссылке.');
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [authReady, requestedTimelineId]);
+  }, [authReady, requestedTimelineId, showToast]);
 
   // Load group edit metadata when owner views Share tab on a cloud timeline
   useEffect(() => {
@@ -197,7 +409,7 @@ export default function App() {
           setEditors(list);
         }
       } catch {
-        // Ignore if not saved to cloud yet
+        // Ignore if not saved to cloud yet or no access.
       }
     })();
     return () => {
@@ -205,15 +417,15 @@ export default function App() {
     };
   }, [user, activeTab, draftTimeline.id, draftTimeline.isDemo, draftTimeline.ownerId]);
 
-  const runWithUnsavedGuard = (action: () => void) => {
+  const runWithUnsavedGuard = (action: () => void | Promise<void>) => {
     if (isDirty) {
       setPendingAction(() => action);
     } else {
-      action();
+      executeAction(action);
     }
   };
 
-  const handleSave = async (): Promise<boolean> => {
+  const handleSave = async (): Promise<TimelineData | null> => {
     setIsSaving(true);
     try {
       if (user) {
@@ -224,8 +436,8 @@ export default function App() {
           draftTimeline.ownerId !== 'guest' &&
           draftTimeline.ownerId !== 'demo';
 
-        // If user edited the demo timeline while signed in, save as their own cloud timeline
-        if (draftTimeline.isDemo || draftTimeline.ownerId === 'demo' || draftTimeline.ownerId === 'guest') {
+        // If user edited the demo/local timeline while signed in, save as their own cloud timeline.
+        if (isLocalOnlyTimeline(draftTimeline)) {
           const newId = `tl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
           toSave = {
             ...draftTimeline,
@@ -241,36 +453,53 @@ export default function App() {
           };
         }
 
-        const saved = await saveTimelineToFirestore(
+        const result = await saveTimelineToFirestore(
           toSave,
           savedTimeline.stories,
           user,
-          isGroupEditorOnly
+          isGroupEditorOnly,
+          isLocalOnlyTimeline(draftTimeline) ? null : lastSyncedAtMs
         );
+        const saved = result.timeline;
         setSavedTimeline(saved);
         setDraftTimeline(saved);
-        setSaveStatusText('Сохранено в облаке');
-        showToast('Изменения сохранены в облаке Firebase');
+        setLastSyncedAtMs(result.updatedAtMs);
+        setSaveStatusText(isGroupEditorOnly ? 'Сохранено (истории/категории/периоды)' : 'Сохранено в облаке');
+        showToast(
+          isGroupEditorOnly
+            ? 'Сохранены истории, категории и периоды. Настройки шкалы может менять только владелец.'
+            : 'Изменения сохранены в облаке Firebase'
+        );
+        syncTimelineUrl(saved.id);
 
-        const cloudList = await fetchUserTimelines(user.uid);
-        setUserTimelines([createDemoTimeline(), ...cloudList]);
-        return true;
+        try {
+          const cloudList = await fetchUserTimelines(user.uid);
+          setUserTimelines([createDemoTimeline(), ...cloudList]);
+        } catch (err) {
+          console.error('Failed to refresh timelines list:', err);
+        }
+        return saved;
       } else {
         // Guest mode: persist cleanly to localStorage
         saveLocalTimeline(draftTimeline);
         setSavedTimeline(draftTimeline);
-        setSaveStatusText('Сохранено');
-        showToast('Изменения сохранены');
+        setLastSyncedAtMs(null);
+        setSaveStatusText('Сохранено локально');
+        showToast('Изменения сохранены в этом браузере');
+        syncTimelineUrl(draftTimeline.id);
 
         const locals = loadLocalTimelines();
         const hasDemo = locals.some((t) => t.id === 'demo_space_history');
         setUserTimelines(hasDemo ? locals : [createDemoTimeline(), ...locals]);
-        return true;
+        return draftTimeline;
       }
     } catch (err) {
       console.error('Save failed:', err);
-      showToast('Не удалось сохранить изменения. Проверьте права доступа.');
-      return false;
+      const message = err instanceof Error && err.message
+        ? err.message
+        : 'Не удалось сохранить изменения. Проверьте права доступа.';
+      showToast(message);
+      return null;
     } finally {
       setIsSaving(false);
     }
@@ -278,6 +507,7 @@ export default function App() {
 
   const handleUndo = () => {
     setDraftTimeline(savedTimeline);
+    setSaveStatusText(isLocalOnlyTimeline(savedTimeline) ? 'Сохранено локально' : 'Сохранено');
     showToast('Несохранённые изменения отменены');
   };
 
@@ -287,7 +517,7 @@ export default function App() {
       showToast('Вы вошли в аккаунт Ленты');
     } catch (err) {
       console.error('Sign in failed:', err);
-      showToast('Вход через Google был отменён');
+      showToast('Вход через Google не выполнен.');
     }
   };
 
@@ -297,38 +527,64 @@ export default function App() {
       showToast('Вы вышли из аккаунта');
     } catch (err) {
       console.error('Sign out failed:', err);
+      showToast('Не удалось выйти из аккаунта.');
     }
   };
 
   const handleSelectTimeline = (tl: TimelineData) => {
     runWithUnsavedGuard(async () => {
-      if (tl.isDemo || tl.ownerId === 'guest' || tl.ownerId === 'demo') {
-        const loaded = tl.stories.length > 0 ? tl : createDemoTimeline();
-        setSavedTimeline(loaded);
-        setDraftTimeline(loaded);
-        setCenterYear(computeInitialCenterYear(loaded));
-        setSelectedStoryId(null);
-        return;
-      }
-      if (user) {
-        const full = await fetchTimelineWithStories(tl.id);
-        if (full) {
-          setSavedTimeline(full);
-          setDraftTimeline(full);
-          setCenterYear(computeInitialCenterYear(full));
+      try {
+        if (isLocalOnlyTimeline(tl)) {
+          const loaded = tl.isDemo && tl.stories.length === 0 ? createDemoTimeline() : tl;
+          setSavedTimeline(loaded);
+          setDraftTimeline(loaded);
+          setLastSyncedAtMs(null);
+          setCenterYear(computeInitialCenterYear(loaded));
           setSelectedStoryId(null);
+          setModalStoryId(null);
+          setGroupCode('');
+          setEditors([]);
+          setSaveStatusText('Сохранено локально');
+          syncTimelineUrl(loaded.id);
+          return;
         }
-      } else {
-        setSavedTimeline(tl);
-        setDraftTimeline(tl);
-        setCenterYear(computeInitialCenterYear(tl));
+
+        if (!user) {
+          // A non-local timeline cannot be reliably loaded without auth in this client.
+          setSavedTimeline(tl);
+          setDraftTimeline(tl);
+          setLastSyncedAtMs(null);
+          setCenterYear(computeInitialCenterYear(tl));
+          setSelectedStoryId(null);
+          setModalStoryId(null);
+          setSaveStatusText('Только просмотр');
+          syncTimelineUrl(tl.id);
+          return;
+        }
+
+        const full = await fetchTimelineWithStories(tl.id);
+        if (!full) {
+          showToast('Шкала не найдена или у вас нет доступа.');
+          return;
+        }
+        setSavedTimeline(full.timeline);
+        setDraftTimeline(full.timeline);
+        setLastSyncedAtMs(full.updatedAtMs);
+        setCenterYear(computeInitialCenterYear(full.timeline));
         setSelectedStoryId(null);
+        setModalStoryId(null);
+        setGroupCode('');
+        setEditors([]);
+        setSaveStatusText('Сохранено в облаке');
+        syncTimelineUrl(full.timeline.id);
+      } catch (err) {
+        reportError(err, 'Не удалось открыть выбранную шкалу.');
       }
     });
   };
 
   const handleCreateTimeline = (title: string) => {
-    runWithUnsavedGuard(() => {
+    runWithUnsavedGuard(async () => {
       const ownerId = user?.uid || 'guest';
       const ownerName = user?.displayName || user?.email?.split('@')[0] || 'Гость';
       const created = createBlankTimeline(ownerId, ownerName, title);
@@ -336,38 +592,115 @@ export default function App() {
       setDraftTimeline(created);
       setCenterYear(computeInitialCenterYear(created));
       setSelectedStoryId(null);
+      setModalStoryId(null);
       setActiveTab('stories');
+      setGroupCode('');
+      setEditors([]);
+
       if (!user) {
         saveLocalTimeline(created);
-        setUserTimelines((prev) => [created, ...prev]);
-      } else {
-        void saveTimelineToFirestore(created, [], user, false).then(async (saved) => {
-          setSavedTimeline(saved);
-          setDraftTimeline(saved);
+        setLastSyncedAtMs(null);
+        setUserTimelines((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
+        setSaveStatusText('Сохранено локально');
+        syncTimelineUrl(created.id);
+        showToast(`Создана шкала «${title}»`);
+        return;
+      }
+
+      try {
+        const result = await saveTimelineToFirestore(created, [], user, false, null);
+        const saved = result.timeline;
+        setSavedTimeline(saved);
+        setDraftTimeline(saved);
+        setLastSyncedAtMs(result.updatedAtMs);
+        setSaveStatusText('Сохранено в облаке');
+        syncTimelineUrl(saved.id);
+        try {
           const list = await fetchUserTimelines(user.uid);
           setUserTimelines([createDemoTimeline(), ...list]);
-        });
+        } catch (listErr) {
+          console.error('Failed to refresh timelines list after create:', listErr);
+        }
+        showToast(`Создана шкала «${title}»`);
+      } catch (err) {
+        // Keep the draft so the user can retry; mark baseline as unsaved.
+        setSavedTimeline({ ...created, stories: [] });
+        setDraftTimeline(created);
+        setLastSyncedAtMs(null);
+        setSaveStatusText('Не сохранено');
+        syncTimelineUrl(null);
+        reportError(err, 'Шкала создана, но не сохранена в облаке. Нажмите «Сохранить», чтобы повторить попытку.');
       }
-      showToast(`Создана шкала «${title}»`);
     });
   };
 
   const handleDeleteTimeline = async (id: string) => {
-    if (user) {
-      await deleteTimelineFromFirestore(id);
-      const list = await fetchUserTimelines(user.uid);
-      setUserTimelines([createDemoTimeline(), ...list]);
-    } else {
-      deleteLocalTimeline(id);
-      setUserTimelines((prev) => prev.filter((t) => t.id !== id));
+    try {
+      const target =
+        userTimelines.find((t) => t.id === id) || (draftTimeline.id === id ? draftTimeline : null);
+
+      if (target?.isDemo) {
+        showToast('Демо-шкалу нельзя удалить.');
+        return;
+      }
+
+      const isLocal = !target || isLocalOnlyTimeline(target);
+      if (!isLocal && user) {
+        await deleteTimelineFromFirestore(id);
+        const list = await fetchUserTimelines(user.uid);
+        setUserTimelines([createDemoTimeline(), ...list]);
+      } else {
+        deleteLocalTimeline(id);
+        setUserTimelines((prev) => prev.filter((t) => t.id !== id));
+      }
+
+      if (draftTimeline.id === id) {
+        const demo = createDemoTimeline();
+        setSavedTimeline(demo);
+        setDraftTimeline(demo);
+        setLastSyncedAtMs(null);
+        setCenterYear(computeInitialCenterYear(demo));
+        setSelectedStoryId(null);
+        setModalStoryId(null);
+        setGroupCode('');
+        setEditors([]);
+        setSaveStatusText('Сохранено');
+        syncTimelineUrl(null);
+      }
+      showToast('Временная шкала удалена');
+    } catch (err) {
+      reportError(err, 'Не удалось удалить временную шкалу.');
     }
-    if (draftTimeline.id === id) {
-      const demo = createDemoTimeline();
-      setSavedTimeline(demo);
-      setDraftTimeline(demo);
-      setCenterYear(computeInitialCenterYear(demo));
+  };
+
+  const handleRefreshFromCloud = async () => {
+    if (!user || isLocalOnlyTimeline(draftTimeline)) {
+      showToast('Обновление из облака доступно только для облачных шкал.');
+      return;
     }
-    showToast('Временная шкала удалена');
+    if (isDirty) {
+      showToast('Сначала сохраните или отмените локальные изменения, затем обновите шкалу.');
+      return;
+    }
+    try {
+      const full = await fetchTimelineWithStories(draftTimeline.id);
+      if (!full) {
+        showToast('Шкала не найдена или недоступна.');
+        return;
+      }
+      setSavedTimeline(full.timeline);
+      setDraftTimeline(full.timeline);
+      setLastSyncedAtMs(full.updatedAtMs);
+      setCenterYear(computeInitialCenterYear(full.timeline));
+      setSelectedStoryId(null);
+      setModalStoryId(null);
+      setGroupCode('');
+      setEditors([]);
+      setSaveStatusText('Сохранено в облаке');
+      showToast('Данные шкалы обновлены из облака.');
+    } catch (err) {
+      reportError(err, 'Не удалось обновить шкалу из облака.');
+    }
   };
 
   const handleJoinGroupTimeline = async (
@@ -378,19 +711,28 @@ export default function App() {
     try {
       await joinTimelineAsEditor(timelineId, code, user);
       const full = await fetchTimelineWithStories(timelineId);
-      if (!full) return 'Шкала с таким ID не найдена.';
-      setSavedTimeline(full);
-      setDraftTimeline(full);
-      setCenterYear(computeInitialCenterYear(full));
+      if (!full) return 'Шкала с таким ID не найдена или недоступна.';
+      setSavedTimeline(full.timeline);
+      setDraftTimeline(full.timeline);
+      setLastSyncedAtMs(full.updatedAtMs);
+      setCenterYear(computeInitialCenterYear(full.timeline));
+      setSelectedStoryId(null);
+      setModalStoryId(null);
+      setGroupCode('');
+      setEditors([]);
+      setSaveStatusText('Сохранено в облаке');
+      syncTimelineUrl(full.timeline.id);
       showToast('Вы присоединились к групповому редактированию!');
       return null;
-    } catch {
-      return 'Неверный ID шкалы, неверный код или групповое редактирование отключено.';
+    } catch (err) {
+      console.error('Join group timeline failed:', err);
+      return 'Не удалось присоединиться. Проверьте ID, код, доступ и то, что вы вошли в аккаунт.';
     }
   };
 
   // --- Draft mutations (all update live immediately!) ---
   const handleAddStory = (story: Story) => {
+    if (!canEdit) return;
     setDraftTimeline((prev) => ({
       ...prev,
       startYear: Math.min(prev.startYear, Math.floor(story.sortKey) - 2),
@@ -400,6 +742,7 @@ export default function App() {
   };
 
   const handleUpdateStory = (updated: Story) => {
+    if (!canEdit) return;
     setDraftTimeline((prev) => ({
       ...prev,
       stories: prev.stories.map((s) => (s.id === updated.id ? updated : s)),
@@ -407,6 +750,7 @@ export default function App() {
   };
 
   const handleDeleteStory = (storyId: string) => {
+    if (!canEdit) return;
     setDraftTimeline((prev) => ({
       ...prev,
       stories: prev.stories.filter((s) => s.id !== storyId),
@@ -414,10 +758,12 @@ export default function App() {
   };
 
   const handleUpdateTimeline = (patch: Partial<TimelineData>) => {
+    if (!canEditTimelineMeta) return;
     setDraftTimeline((prev) => ({ ...prev, ...patch }));
   };
 
   const handleUpdateLook = (patch: Partial<TimelineLook>) => {
+    if (!canEditTimelineMeta) return;
     setDraftTimeline((prev) => ({
       ...prev,
       look: { ...prev.look, ...patch },
@@ -425,6 +771,7 @@ export default function App() {
   };
 
   const handleUpdateSettings = (patch: Partial<TimelineSettings>) => {
+    if (!canEditTimelineMeta) return;
     setDraftTimeline((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
@@ -432,25 +779,34 @@ export default function App() {
   };
 
   const handleUpdatePrivacy = (privacy: PrivacyMode) => {
+    if (!canEditTimelineMeta) return;
     setDraftTimeline((prev) => ({ ...prev, privacy }));
   };
 
   const handleChangeCategories = (categories: Category[]) => {
+    if (!canEdit) return;
     setDraftTimeline((prev) => ({ ...prev, categories }));
   };
 
   const handleChangePeriods = (periods: Period[]) => {
+    if (!canEdit) return;
     setDraftTimeline((prev) => ({ ...prev, periods }));
   };
 
   const handleImportJson = (imported: TimelineData) => {
-    setDraftTimeline((prev) => ({
-      ...imported,
-      id: prev.id,
-      ownerId: prev.ownerId,
-      ownerName: prev.ownerName,
-    }));
-    setCenterYear(computeInitialCenterYear(imported));
+    if (!canEditTimelineMeta) {
+      showToast('Импортировать JSON может только владелец шкалы.');
+      return;
+    }
+    const sanitized = sanitizeImportedTimeline(imported, draftTimeline, user?.uid || draftTimeline.ownerId || 'guest');
+    if (!sanitized) {
+      showToast('Файл не соответствует формату Ленты JSON.');
+      return;
+    }
+    setDraftTimeline(sanitized);
+    setCenterYear(computeInitialCenterYear(sanitized));
+    setSelectedStoryId(null);
+    setModalStoryId(null);
     showToast('Данные шкалы импортированы. Нажмите «Сохранить» для фиксации.');
   };
 
@@ -532,15 +888,28 @@ export default function App() {
           timeline={draftTimeline}
           centerYear={centerYear}
           onCenterYearChange={setCenterYear}
-          onZoomChange={(zoom) => handleUpdateLook({ zoom })}
-          onToggleViewMode={() =>
-            handleUpdateLook({
-              viewMode: draftTimeline.look.viewMode === '2d' ? '3d' : '2d',
-            })
-          }
+          onZoomChange={(zoom) => {
+            if (canEditTimelineMeta) {
+              handleUpdateLook({ zoom });
+            } else {
+              // View-only/local preference: don't create fake "unsaved" meta changes.
+              setDraftTimeline((prev) => ({ ...prev, look: { ...prev.look, zoom } }));
+              setSavedTimeline((prev) => ({ ...prev, look: { ...prev.look, zoom } }));
+            }
+          }}
+          onToggleViewMode={() => {
+            const nextMode = draftTimeline.look.viewMode === '2d' ? '3d' : '2d';
+            if (canEditTimelineMeta) {
+              handleUpdateLook({ viewMode: nextMode });
+            } else {
+              setDraftTimeline((prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }));
+              setSavedTimeline((prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }));
+            }
+          }}
           selectedStoryId={selectedStoryId}
           onOpenStoryModal={(story) => setModalStoryId(story.id)}
           onEditStory={(story) => {
+            if (!canEdit) return;
             setSelectedStoryId(story.id);
             setActiveTab('stories');
             setEditorOpen(true);
@@ -568,6 +937,7 @@ export default function App() {
             onUndo={handleUndo}
             user={user}
             isOwner={isOwner}
+            canEditMeta={canEditTimelineMeta}
             groupCode={groupCode}
             editors={editors}
             onSignIn={handleSignIn}
@@ -590,20 +960,31 @@ export default function App() {
             }
             onSaveGroupCode={async (code) => {
               if (!user) return;
-              if (draftTimeline.isDemo) {
-                const ok = await handleSave();
-                if (!ok) return;
+              try {
+                let timelineId = draftTimeline.id;
+                if (isLocalOnlyTimeline(draftTimeline)) {
+                  const saved = await handleSave();
+                  if (!saved) return;
+                  timelineId = saved.id;
+                }
+                await saveGroupEditCode(timelineId, code);
+                setGroupCode(code);
+                showToast('Секретный код группового редактирования обновлён');
+              } catch (err) {
+                reportError(err, 'Не удалось сохранить код группового редактирования.');
               }
-              await saveGroupEditCode(draftTimeline.id, code);
-              setGroupCode(code);
-              showToast('Секретный код группового редактирования обновлён');
             }}
             onRemoveEditor={async (uid) => {
-              await removeTimelineEditor(draftTimeline.id, uid);
-              setEditors((prev) => prev.filter((e) => e.uid !== uid));
-              showToast('Участник удалён из группового редактирования');
+              try {
+                await removeTimelineEditor(draftTimeline.id, uid);
+                setEditors((prev) => prev.filter((e) => e.uid !== uid));
+                showToast('Участник удалён из группового редактирования');
+              } catch (err) {
+                reportError(err, 'Не удалось удалить участника.');
+              }
             }}
             onImportJson={handleImportJson}
+            onRefreshFromCloud={handleRefreshFromCloud}
           />
         )}
       </main>
@@ -635,6 +1016,7 @@ export default function App() {
             }
           }}
           onEdit={(story) => {
+            if (!canEdit) return;
             setSelectedStoryId(story.id);
             setActiveTab('stories');
             setEditorOpen(true);
@@ -672,14 +1054,14 @@ export default function App() {
             if (ok) {
               const fn = pendingAction;
               setPendingAction(null);
-              fn();
+              executeAction(fn);
             }
           }}
           onDiscardAndContinue={() => {
             setDraftTimeline(savedTimeline);
             const fn = pendingAction;
             setPendingAction(null);
-            fn();
+            executeAction(fn);
           }}
           onCancel={() => setPendingAction(null)}
         />

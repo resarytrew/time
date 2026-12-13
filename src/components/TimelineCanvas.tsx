@@ -158,6 +158,23 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   const clampCenter = (y: number) =>
     Math.max(timeline.startYear - totalSpan * 0.05, Math.min(timeline.endYear + totalSpan * 0.05, y));
 
+  const latestRef = useRef({
+    centerYear,
+    visibleSpan,
+    totalSpan,
+    startYear: timeline.startYear,
+    endYear: timeline.endYear,
+    zoom: timeline.look.zoom,
+  });
+  latestRef.current = {
+    centerYear,
+    visibleSpan,
+    totalSpan,
+    startYear: timeline.startYear,
+    endYear: timeline.endYear,
+    zoom: timeline.look.zoom,
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button, a, input, [data-story-card="true"]')) return;
     setDragging(true);
@@ -178,19 +195,30 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     dragStartRef.current = null;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      const shift = (e.deltaX / 600) * visibleSpan;
-      onCenterYearChange(clampCenter(centerYear + shift));
-    } else if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const nextZoom = Math.max(1, Math.min(100, timeline.look.zoom + (e.deltaY < 0 ? 6 : -6)));
-      onZoomChange(nextZoom);
-    } else {
-      const shift = (e.deltaY / 700) * visibleSpan;
-      onCenterYearChange(clampCenter(centerYear + shift));
-    }
-  };
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const { centerYear: cy, visibleSpan: vs, totalSpan: ts, startYear, endYear, zoom } = latestRef.current;
+      const clamp = (y: number) => Math.max(startYear - ts * 0.05, Math.min(endYear + ts * 0.05, y));
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        e.preventDefault();
+        const shift = (e.deltaX / 600) * vs;
+        onCenterYearChange(clamp(cy + shift));
+      } else if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const nextZoom = Math.max(1, Math.min(100, zoom + (e.deltaY < 0 ? 6 : -6)));
+        onZoomChange(nextZoom);
+      } else {
+        // Vertical scroll pans the timeline.
+        e.preventDefault();
+        const shift = (e.deltaY / 700) * vs;
+        onCenterYearChange(clamp(cy + shift));
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [onCenterYearChange, onZoomChange]);
 
   const toggleCategoryFilter = (catId: string) => {
     setHiddenCategoryIds((prev) =>
@@ -253,7 +281,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onWheel={handleWheel}
         className={`relative flex-1 overflow-hidden ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         {/* 2D VIEWPORT */}

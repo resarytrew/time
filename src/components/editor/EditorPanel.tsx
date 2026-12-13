@@ -49,6 +49,7 @@ interface EditorPanelProps {
   onUndo: () => void;
   user: User | null;
   isOwner: boolean;
+  canEditMeta: boolean;
   groupCode: string;
   editors: TimelineEditorMember[];
   onSignIn: () => void;
@@ -70,6 +71,7 @@ interface EditorPanelProps {
   onSaveGroupCode: (code: string) => Promise<void>;
   onRemoveEditor: (uid: string) => Promise<void>;
   onImportJson: (imported: TimelineData) => void;
+  onRefreshFromCloud: () => Promise<void>;
 }
 
 const NAV_ITEMS: { id: EditorTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -97,6 +99,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
   onUndo,
   user,
   isOwner,
+  canEditMeta,
   groupCode,
   editors,
   onSignIn,
@@ -118,6 +121,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
   onSaveGroupCode,
   onRemoveEditor,
   onImportJson,
+  onRefreshFromCloud,
 }) => {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
@@ -374,11 +378,11 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
           )}
 
           {activeTab === 'details' && (
-            <DetailsTab timeline={timeline} onUpdateTimeline={onUpdateTimeline} />
+            <DetailsTab timeline={timeline} canEditMeta={canEditMeta} onUpdateTimeline={onUpdateTimeline} />
           )}
 
           {activeTab === 'look' && (
-            <LookTab timeline={timeline} onUpdateLook={onUpdateLook} />
+            <LookTab timeline={timeline} canEditMeta={canEditMeta} onUpdateLook={onUpdateLook} />
           )}
 
           {activeTab === 'categories' && (
@@ -394,6 +398,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
               timeline={timeline}
               isSignedIn={Boolean(user)}
               isOwner={isOwner}
+              canEditMeta={canEditMeta}
               groupCode={groupCode}
               editors={editors}
               onToggleGroupEdit={onToggleGroupEdit}
@@ -401,12 +406,14 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
               onRemoveEditor={onRemoveEditor}
               onSignIn={onSignIn}
               onImportJson={onImportJson}
+              onRefreshFromCloud={onRefreshFromCloud}
             />
           )}
 
           {activeTab === 'settings' && (
             <SettingsTab
               timeline={timeline}
+              canEditMeta={canEditMeta}
               onUpdateSettings={onUpdateSettings}
               onUpdatePrivacy={onUpdatePrivacy}
             />

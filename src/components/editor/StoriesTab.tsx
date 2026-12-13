@@ -300,6 +300,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
 
         {/* Start Date */}
         <DateFieldGroup
+          key={`${activeStory.id}:start`}
           label="Дата начала"
           value={activeStory.startDate}
           onChange={(nextDate) => {
@@ -336,6 +337,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
                 </button>
               </div>
               <DateFieldGroup
+                key={`${activeStory.id}:end`}
                 label="Дата окончания"
                 value={activeStory.endDate}
                 onChange={(nextEnd) => updateField({ endDate: nextEnd })}

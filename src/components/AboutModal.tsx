@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import type { TimelineData } from '../types/timeline';
 import { parseInlineLinks } from '../utils/mediaUtils';
@@ -11,6 +11,14 @@ interface AboutModalProps {
 export const AboutModal: React.FC<AboutModalProps> = ({ timeline, onClose }) => {
   const [imgBroken, setImgBroken] = useState(false);
   const aboutParagraphs = (timeline.about || '').split(/\n\s*\n/).filter((p) => p.trim().length > 0);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   return (
     <div

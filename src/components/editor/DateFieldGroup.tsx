@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, Clock, SlidersHorizontal } from 'lucide-react';
 import type { DateFormatPreset, Era, TimelineDate } from '../../types/timeline';
 import {
@@ -34,8 +34,9 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
 
   // Sync local dayText when switching between stories
   const externalDayStr = value.day ? String(value.day) : '';
-  React.useEffect(() => {
+  useEffect(() => {
     setDayText(externalDayStr);
+    setSmartParsedNote(null);
   }, [externalDayStr, value.year, value.month, value.era]);
 
   const handleDayChange = (raw: string) => {

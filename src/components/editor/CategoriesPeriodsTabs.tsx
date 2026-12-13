@@ -239,6 +239,7 @@ export const PeriodsTab: React.FC<PeriodsTabProps> = ({ timeline, onChangePeriod
                     </div>
 
                     <DateFieldGroup
+                      key={`${period.id}:start`}
                       label="Начало периода"
                       value={period.startDate}
                       onChange={(d) => updatePeriod(period.id, { startDate: d })}
@@ -246,6 +247,7 @@ export const PeriodsTab: React.FC<PeriodsTabProps> = ({ timeline, onChangePeriod
                     />
 
                     <DateFieldGroup
+                      key={`${period.id}:end`}
                       label="Окончание периода"
                       value={period.endDate}
                       onChange={(d) => updatePeriod(period.id, { endDate: d })}
