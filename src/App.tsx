@@ -257,6 +257,9 @@ export default function App() {
   });
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
   const [createRequest, setCreateRequest] = useState<{ year: number } | null>(null);
   const [activeTab, setActiveTab] = useState<EditorTab>('stories');
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
@@ -864,76 +867,44 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0e0c14]">
-      {/* TOP BAR (Sleek 3-Zone Contract matching reference screenshot) */}
-      <header className="no-print z-40 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[#23364e] bg-[#091626] px-3 py-2 text-white">
-        {/* Zone 1: Brand Wordmark + Active Timeline Name */}
-        <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={() => setTimelinesModalMode('timelines')} aria-label="Мои ленты" className="text-slate-300 hover:text-white"><Menu size={18} /></button>
-          <span className="flex shrink-0 items-center gap-1 text-base font-extrabold uppercase tracking-tight"><Layers size={21} className="text-sky-500" />Лента</span>
-          <span className="h-3.5 w-px bg-white/20 shrink-0" aria-hidden="true" />
-          <span className="truncate text-xs font-medium text-neutral-300">
-            {draftTimeline.title}
-          </span>
+      <header className="no-print lenta-header">
+        <div className="lenta-brand">
+          <button type="button" className="lenta-icon-button" aria-label="Меню проекта" aria-expanded={projectMenuOpen} onClick={() => { setProjectMenuOpen(!projectMenuOpen); setCreateMenuOpen(false); }}><Menu size={19} /></button>
+          <span className="lenta-wordmark"><Layers size={24} /> ЛЕНТА</span>
+          <span className="lenta-header-divider" aria-hidden="true" />
+          <span className="lenta-project-title">{draftTimeline.title}</span>
         </div>
-
-        {/* Zone 2: Clean single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-[11px] font-semibold tracking-wider uppercase text-neutral-300">
-          <button
-            type="button"
-            onClick={() => setShowAbout(true)}
-            className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            О шкале
-          </button>
-          <button
-            type="button"
-            onClick={() => setTimelinesModalMode('timelines')}
-            className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            Мои ленты
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowHelp(true)}
-            className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            Справка
-          </button>
-        </nav>
-
-        {canEdit && <div className="studio-actions" aria-label="Команды редактора">
-          <button type="button" title="Отменить (Ctrl/⌘+Z)" aria-label="Отменить правку" disabled={isSaving || !history.past.length} onClick={() => changeHistory('undo')}><Undo2 size={15} /></button>
-          <button type="button" title="Повторить (Ctrl/⌘+Shift+Z)" aria-label="Повторить правку" disabled={isSaving || !history.future.length} onClick={() => changeHistory('redo')}><Redo2 size={15} /></button>
-          <button type="button" onClick={() => { setActiveTab('stories'); setEditorOpen(true); setCreateRequest({ year: centerYear }); }}><Plus size={15} /> Событие</button>
-          <button type="button" onClick={() => { setActiveTab('share'); setEditorOpen(true); }}><Download size={14} /> Экспорт</button>
-          <button type="button" aria-pressed={editorOpen} onClick={() => setEditorOpen(!editorOpen)}>{editorOpen ? <Play size={14} /> : <Pencil size={14} />} {editorOpen ? 'Просмотр' : 'Редактор'}</button>
-          <button type="button" className="studio-save" title="Сохранить (Ctrl/⌘+S)" disabled={!isDirty || isSaving} onClick={() => void handleSave()}><Check size={16} /> {isSaving ? 'Сохраняем…' : 'Сохранить'}</button>
+        {projectMenuOpen && <div className="lenta-project-menu" role="group" aria-label="Меню проекта">
+          <button type="button" onClick={() => { setProjectMenuOpen(false); setTimelinesModalMode('timelines'); }}>Мои ленты</button>
+          <button type="button" onClick={() => { setProjectMenuOpen(false); setShowAbout(true); }}>О шкале</button>
+          <button type="button" onClick={() => { setProjectMenuOpen(false); setShowHelp(true); }}>Справка</button>
+          <button type="button" onClick={() => { setProjectMenuOpen(false); if (user) setTimelinesModalMode('account'); else void handleSignIn(); }}>{user ? 'Мой аккаунт' : 'Войти через Google'}</button>
+          {user && <button type="button" onClick={() => { setProjectMenuOpen(false); void handleSignOut(); }}>Выйти</button>}
         </div>}
-
-        {/* Zone 3: Single Primary Account Action */}
-        <div className="flex items-center shrink-0">
-          {user ? (
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="text-[11px] font-semibold tracking-wider uppercase text-neutral-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Выйти
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSignIn}
-              className="rounded-md bg-white/10 px-3 py-1 text-[11px] font-semibold text-white hover:bg-white/20 transition-colors whitespace-nowrap shrink-0"
-            >
-              Войти
-            </button>
-          )}
-        </div>
+        {canEdit && <div className="studio-actions" aria-label="Команды редактора">
+          {!previewMode && <>
+            <button type="button" title="Отменить (Ctrl/⌘+Z)" aria-label="Отменить правку" disabled={isSaving || !history.past.length} onClick={() => changeHistory('undo')}><Undo2 size={17} /></button>
+            <button type="button" title="Повторить (Ctrl/⌘+Shift+Z)" aria-label="Повторить правку" disabled={isSaving || !history.future.length} onClick={() => changeHistory('redo')}><Redo2 size={17} /></button>
+          </>}
+          <button type="button" aria-pressed={previewMode} onClick={() => { setPreviewMode(!previewMode); setEditorOpen(false); setCreateMenuOpen(false); setProjectMenuOpen(false); }}>{previewMode ? <Pencil size={15} /> : <Play size={15} />} {previewMode ? 'Редактор' : 'Просмотр'}</button>
+          {!previewMode && <button type="button" className="studio-save" title="Сохранить (Ctrl/⌘+S)" disabled={!isDirty || isSaving} onClick={() => void handleSave()}><Check size={17} /> {isSaving ? 'Сохраняем…' : 'Сохранить'}</button>}
+        </div>}
       </header>
 
-      {/* MAIN STUDIO WORKSPACE: Timeline Canvas (Left) + White Editor Drawer (Right) */}
-      <main className="no-print relative flex min-h-0 flex-1 overflow-hidden">
+      <main className={`no-print relative flex min-h-0 flex-1 overflow-hidden lenta-workspace ${canEdit && !previewMode ? 'lenta-editing' : ''}`}>
+        {canEdit && !previewMode && <div className="lenta-corner-left">
+          <div className="lenta-corner-row">
+            <button type="button" aria-expanded={createMenuOpen} onClick={() => { setCreateMenuOpen(!createMenuOpen); setProjectMenuOpen(false); }}><Plus size={17} /> Создать</button>
+            <button type="button" onClick={() => { setCreateMenuOpen(false); setSelectedStoryId(null); setActiveTab('stories'); setEditorOpen(true); }}><Pencil size={15} /> События</button>
+          </div>
+          <div className="lenta-corner-row"><button type="button" onClick={() => { setCreateMenuOpen(false); setActiveTab('share'); setEditorOpen(true); }}><Download size={16} /> Экспорт и доступ <span className="lenta-format">CSV</span><span className="lenta-format">JSON</span></button></div>
+          {createMenuOpen && <div className="lenta-create-menu" role="group" aria-label="Создание объектов">
+            <button type="button" onClick={() => { setCreateMenuOpen(false); setSelectedStoryId(null); setActiveTab('stories'); setEditorOpen(true); setCreateRequest({ year: centerYear }); }}>Событие</button>
+            <button type="button" onClick={() => { setCreateMenuOpen(false); setActiveTab('categories'); setEditorOpen(true); }}>Категория</button>
+            <button type="button" onClick={() => { setCreateMenuOpen(false); setActiveTab('periods'); setEditorOpen(true); }}>Период</button>
+            <button type="button" onClick={() => { setCreateMenuOpen(false); setSelectedStoryId(null); setActiveTab('stories'); setEditorOpen(true); }}>Группировка событий</button>
+          </div>}
+        </div>}
         <TimelineCanvas
           timeline={draftTimeline}
           centerYear={centerYear}
@@ -966,10 +937,13 @@ export default function App() {
             setCenterYear(story.sortKey);
           }}
           onOpenAbout={() => setShowAbout(true)}
-          canEdit={canEdit}
+          canEdit={canEdit && !previewMode}
+          onOpenAppearance={canEditTimelineMeta && !previewMode ? () => { setActiveTab('look'); setEditorOpen(true); } : undefined}
+          onOpenSettings={canEditTimelineMeta && !previewMode ? () => { setActiveTab('settings'); setEditorOpen(true); } : undefined}
+          onOpenDetails={canEditTimelineMeta && !previewMode ? () => { setActiveTab('details'); setEditorOpen(true); } : undefined}
         />
 
-        {!isEmbedMode && (
+        {canEdit && !previewMode && !isEmbedMode && (
           <EditorPanel
             timeline={draftTimeline}
             isOpen={editorOpen}

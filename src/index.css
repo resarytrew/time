@@ -170,3 +170,65 @@
 .timeline-quiz-option{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #385778;border-radius:8px;text-align:left;background:#14263c;cursor:pointer}
 .timeline-quiz-option:hover:not(:disabled){background:#223b58}
 .timeline-quiz-option>span:first-child{min-width:23px;border-radius:5px;background:#233f5e;padding:2px 4px;text-align:center}
+
+
+/* Lenta corner workspace — one command surface, contextual panels only */
+.lenta-header{position:relative;z-index:45;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:8px 16px;background:#0d1929;border-bottom:1px solid #26384b;color:#edf3fa;flex:none}
+.lenta-brand{display:flex;align-items:center;gap:12px;min-width:0}
+.lenta-wordmark{display:flex;align-items:center;gap:6px;font-size:18px;font-weight:850;letter-spacing:-.045em;white-space:nowrap}
+.lenta-wordmark svg{color:#2297ee}
+.lenta-header-divider{width:1px;height:24px;background:#33465c;flex:none}
+.lenta-project-title{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lenta-icon-button{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:#aebed0;cursor:pointer}
+.lenta-icon-button:hover{background:#263a50;color:white}
+.lenta-project-menu,.lenta-create-menu{position:absolute;z-index:48;display:grid;gap:3px;min-width:190px;padding:6px;border:1px solid #40546c;border-radius:12px;background:#18283b;color:#e9f1fa;box-shadow:0 12px 28px #0006}
+.lenta-project-menu{top:calc(100% + 6px);left:12px}
+.lenta-project-menu button,.lenta-create-menu button{padding:9px 12px;text-align:left;border-radius:7px;font-size:13px;cursor:pointer}
+.lenta-project-menu button:hover,.lenta-create-menu button:hover{background:#2a4058}
+.lenta-workspace{background:#0b1828}
+.lenta-corner-left,.lenta-corner-right{position:absolute;z-index:35;background:#192b3e;border:1px solid #344a61;box-shadow:0 5px 12px #0003;color:#e6edf6}
+.lenta-corner-left{top:-1px;left:-1px;padding:10px 22px 14px 14px;border-radius:0 0 38px 0;border-top:0;border-left:0}
+.lenta-corner-row{display:flex;align-items:center;gap:8px}
+.lenta-corner-row+.lenta-corner-row{margin-top:7px}
+.lenta-corner-row button,.lenta-corner-right button{display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid #43576c;border-radius:999px;background:#2b3c50;padding:7px 12px;font-size:12px;font-weight:650;cursor:pointer;white-space:nowrap}
+.lenta-corner-row button:hover,.lenta-corner-right button:hover{background:#3c526a}
+.lenta-corner-row button:active,.lenta-corner-right button:active{transform:translateY(1px);background:#192b3e}
+.lenta-format{font-size:9px;font-weight:700;border-radius:4px;padding:2px 4px;background:#3c536a}
+.lenta-create-menu{top:calc(100% + 5px);left:14px}
+.lenta-corner-right{top:-1px;right:-1px;display:flex;flex-direction:column;align-items:center;gap:7px;width:60px;padding:9px 8px 23px;border-radius:0 0 0 30px;border-right:0;border-top:0}
+.lenta-corner-right button{width:35px;height:35px;padding:0;border-radius:11px}
+.lenta-corner-right button:first-child{border-radius:50%}
+.lenta-zoom-range{writing-mode:vertical-lr;direction:rtl;appearance:auto;accent-color:#51c3aa;width:18px;height:105px;margin:9px 0 2px;cursor:ns-resize}
+.lenta-settings-popover{position:absolute;right:68px;top:10px;z-index:42;width:min(410px,calc(100% - 84px));max-height:calc(100% - 20px);overflow:auto;border:1px solid #41566f;border-radius:16px;padding:15px;background:#192b40;color:#edf3fa;box-shadow:0 12px 30px #0007}
+.lenta-settings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 7px;margin-top:14px}
+.lenta-settings-grid button{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:650;text-align:center;cursor:pointer}
+.lenta-settings-grid button>span{display:grid;place-items:center;width:43px;height:43px;border:1px solid #536b85;border-radius:50%;color:#91bfe9;background:#293e55}
+.lenta-settings-grid button:hover>span{background:#3b536f;border-color:#8ab8e1}
+.lenta-settings-grid small{font-size:10px;font-weight:400;color:#9aafc4}
+.lenta-context-editor{position:absolute;top:8px;right:68px;bottom:77px;z-index:44;display:flex;flex-direction:column;width:min(365px,calc(100% - 80px));overflow:hidden;border:1px solid #40556e;border-radius:14px;background:#f7f9fc;color:#18283a;box-shadow:0 12px 32px #0006}
+.lenta-context-header{display:flex;align-items:center;justify-content:space-between;flex:none;padding:11px 16px;background:#1d3046;color:white}
+.lenta-context-header button{width:28px;height:28px;border-radius:6px;font-size:22px;line-height:1;cursor:pointer}
+.lenta-context-header button:hover{background:#ffffff20}
+.lenta-context-body{display:flex;flex:1;min-height:0;flex-direction:column}
+.lenta-context-status{padding:9px 14px;border-top:1px solid #d8e0e9;color:#52657a;font-size:11px;flex:none}
+.category-board{inset:14px 65px 0 0;background:none;padding:8px 14px 18px}
+.lenta-editing .category-board{top:105px}
+.category-lane{margin-bottom:12px;border-radius:10px;background:color-mix(in srgb,var(--lane) 7%,#111d2d);border-color:color-mix(in srgb,var(--lane) 38%,#233448);border-left:4px solid var(--lane);isolation:isolate}
+.category-card{background:#132235;border-radius:8px;box-shadow:0 2px 5px #0003}
+.category-card:hover,.category-card[data-selected=true]{box-shadow:0 0 0 1px var(--lane)}
+.category-event-group{margin:6px 8px;border:1px solid color-mix(in srgb,var(--lane) 38%,#2b3e53);border-radius:9px;overflow:hidden}
+.category-event-group:first-child{border-top:1px solid color-mix(in srgb,var(--lane) 38%,#2b3e53)}
+.studio-actions button{background:transparent;border-color:transparent;padding:6px 10px;font-weight:600}
+.studio-actions button[aria-pressed]{border-color:#3a5069}
+.studio-actions .studio-save{border-color:#1688ec;background:#0879df;padding-inline:15px}
+.lenta-workspace button:focus-visible,.lenta-header button:focus-visible{outline:2px solid #79bfff;outline-offset:2px}
+@media(max-width:640px){.lenta-header{padding:6px;gap:5px;flex-wrap:wrap}.lenta-brand{gap:6px}.lenta-project-title{max-width:45vw}.lenta-wordmark{font-size:14px}.studio-actions{margin-left:auto}.lenta-corner-left{padding:7px 14px 10px 9px}.lenta-corner-row button{padding:5px 8px;font-size:11px}.lenta-corner-right{width:48px;padding-inline:5px}.lenta-corner-right button{width:31px;height:31px}.category-board{right:49px;padding-inline:6px}.lenta-settings-popover,.lenta-context-editor{right:53px}.lenta-settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.lenta-bottom-ruler{position:relative;padding:4px 14px 10px;background:#101e30;border-top:1px solid #34465b}
+.lenta-overview-rail{margin-top:6px;border-radius:7px;background:#2c4056;box-shadow:inset 0 2px 5px #0005;touch-action:none}
+.lenta-overview-window{border:1px solid #d4e2ef;border-radius:6px;background:#d7eaff16;box-shadow:0 0 0 9999px #0004,inset 0 1px 1px #ffffff30}
+.lenta-overview-window>div{width:5px;background:#dce6ef;border-radius:3px}
+.lenta-overview-rail:active .lenta-overview-window{border-color:#70bfff;background:#70bfff25}
+.lenta-editing .category-board{top:112px}
+.lenta-context-editor{bottom:90px}
+@media(max-width:640px){.lenta-bottom-ruler{padding-inline:6px}.lenta-context-editor{bottom:90px}}
