@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated PII fields.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Timeline": {
+      "title": "Timeline",
+      "description": "Interactive multimedia timeline configuration, appearance, categories, periods, and sharing settings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "intro": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "about": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "introImage": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "opensAt": {
+          "type": "string",
+          "enum": ["first", "last", "start", "today"]
+        },
+        "startYear": {
+          "type": "number"
+        },
+        "endYear": {
+          "type": "number"
+        },
+        "privacy": {
+          "type": "string",
+          "enum": ["public", "unlisted", "private"]
+        },
+        "groupEditEnabled": {
+          "type": "boolean"
+        },
+        "look": {
+          "type": "object"
+        },
+        "settings": {
+          "type": "object"
+        },
+        "categories": {
+          "type": "array"
+        },
+        "periods": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "title",
+        "intro",
+        "about",
+        "introImage",
+        "opensAt",
+        "startYear",
+        "endYear",
+        "privacy",
+        "groupEditEnabled",
+        "look",
+        "settings",
+        "categories",
+        "periods",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GroupEditConfig": {
+      "title": "GroupEditConfig",
+      "description": "Owner-only secret invite code for classroom or team group editing.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "updatedAt"]
+    },
+    "TimelineStory": {
+      "title": "TimelineStory",
+      "description": "Individual multimedia story placed along a timeline.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timelineId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "intro": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "startDate": {
+          "type": "object"
+        },
+        "endDate": {
+          "type": "object"
+        },
+        "sortKey": {
+          "type": "number"
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tags": {
+          "type": "array"
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "media": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "timelineId",
+        "authorId",
+        "title",
+        "intro",
+        "body",
+        "startDate",
+        "sortKey",
+        "categoryId",
+        "tags",
+        "link",
+        "media",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TimelineEditor": {
+      "title": "TimelineEditor",
+      "description": "Collaborator granted group-editing access to a timeline.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor"]
+        },
+        "joinedWithCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "joinedWithCode", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents restricted strictly to the authenticated owner."
+    },
+    "/timelines/{timelineId}": {
+      "schema": { "$ref": "#/entities/Timeline" },
+      "description": "Top-level multimedia timelines with owner/collaborator controls and privacy settings."
+    },
+    "/timelines/{timelineId}/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/TimelineStory" },
+      "description": "Stories subcollection belonging to a parent timeline."
+    },
+    "/timelines/{timelineId}/editors/{editorUid}": {
+      "schema": { "$ref": "#/entities/TimelineEditor" },
+      "description": "Group-editing collaborator memberships bound to a parent timeline."
+    },
+    "/timelines/{timelineId}/config/{configId}": {
+      "schema": { "$ref": "#/entities/GroupEditConfig" },
+      "description": "Owner-only secret group editing code document (configId == groupEdit)."
+    }
+  }
+}

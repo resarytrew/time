@@ -1,0 +1,798 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Film,
+  Image as ImageIcon,
+  Layers,
+  Minus,
+  Music,
+  Pencil,
+  Plus,
+  Search,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type { Story, TimelineData } from '../types/timeline';
+import {
+  formatDateRange,
+  formatDecimalYearIndicator,
+  formatTimelineDate,
+} from '../utils/dateUtils';
+import { getPrimaryImage } from '../utils/mediaUtils';
+import {
+  buildAxisColumns,
+  computeVisibleSpan,
+  getActivePeriod,
+  layoutStories2D,
+  layoutStories3D,
+} from '../utils/timelineMath';
+import { BottomScrubber } from './BottomScrubber';
+
+interface TimelineCanvasProps {
+  timeline: TimelineData;
+  centerYear: number;
+  onCenterYearChange: (year: number) => void;
+  onZoomChange: (zoom: number) => void;
+  onToggleViewMode: () => void;
+  selectedStoryId: string | null;
+  onOpenStoryModal: (story: Story) => void;
+  onEditStory: (story: Story) => void;
+  onOpenAbout: () => void;
+  canEdit: boolean;
+}
+
+export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
+  timeline,
+  centerYear,
+  onCenterYearChange,
+  onZoomChange,
+  onToggleViewMode,
+  selectedStoryId,
+  onOpenStoryModal,
+  onEditStory,
+  onOpenAbout,
+  canEdit,
+}) => {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageWidth, setStageWidth] = useState(1000);
+  const [dragging, setDragging] = useState(false);
+  const dragStartRef = useRef<{ x: number; startCenter: number } | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [hiddenCategoryIds, setHiddenCategoryIds] = useState<string[]>([]);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => setStageWidth(el.clientWidth || 1000);
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(update);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  const totalSpan = Math.max(2, timeline.endYear - timeline.startYear);
+  const visibleSpan = computeVisibleSpan(totalSpan, timeline.look.zoom);
+  const viewStart = centerYear - visibleSpan / 2;
+  const viewEnd = centerYear + visibleSpan / 2;
+
+  const filteredStories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return timeline.stories.filter((s) => {
+      if (hiddenCategoryIds.includes(s.categoryId)) return false;
+      if (!q) return true;
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.intro.toLowerCase().includes(q) ||
+        String(s.startDate.year).includes(q) ||
+        s.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [timeline.stories, hiddenCategoryIds, searchQuery]);
+
+  const maxColumns = Math.max(5, Math.min(16, Math.floor(stageWidth / 76)));
+  const columns = useMemo(
+    () => buildAxisColumns(viewStart, viewEnd, maxColumns),
+    [viewStart, viewEnd, maxColumns]
+  );
+
+  const placed2D = useMemo(
+    () =>
+      layoutStories2D(
+        filteredStories,
+        timeline.categories,
+        viewStart,
+        viewEnd,
+        timeline.look.layout,
+        timeline.look.spacing,
+        timeline.look.primaryColor,
+        stageWidth
+      ),
+    [
+      filteredStories,
+      timeline.categories,
+      viewStart,
+      viewEnd,
+      timeline.look.layout,
+      timeline.look.spacing,
+      timeline.look.primaryColor,
+      stageWidth,
+    ]
+  );
+
+  const placed3D = useMemo(
+    () =>
+      layoutStories3D(
+        filteredStories,
+        timeline.categories,
+        centerYear,
+        visibleSpan,
+        timeline.look.primaryColor,
+        timeline.look.panel3dDepth
+      ),
+    [
+      filteredStories,
+      timeline.categories,
+      centerYear,
+      visibleSpan,
+      timeline.look.primaryColor,
+      timeline.look.panel3dDepth,
+    ]
+  );
+
+  const activePeriod = useMemo(
+    () => getActivePeriod(timeline.periods, centerYear),
+    [timeline.periods, centerYear]
+  );
+
+  const centerIndicator = formatDecimalYearIndicator(centerYear, visibleSpan);
+
+  const clampCenter = (y: number) =>
+    Math.max(timeline.startYear - totalSpan * 0.05, Math.min(timeline.endYear + totalSpan * 0.05, y));
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button, a, input, [data-story-card="true"]')) return;
+    setDragging(true);
+    dragStartRef.current = { x: e.clientX, startCenter: centerYear };
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging || !dragStartRef.current || !stageRef.current) return;
+    const width = stageRef.current.clientWidth || 1000;
+    const dx = e.clientX - dragStartRef.current.x;
+    const deltaYears = -(dx / width) * visibleSpan;
+    onCenterYearChange(clampCenter(dragStartRef.current.startCenter + deltaYears));
+  };
+
+  const handlePointerUp = () => {
+    setDragging(false);
+    dragStartRef.current = null;
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const shift = (e.deltaX / 600) * visibleSpan;
+      onCenterYearChange(clampCenter(centerYear + shift));
+    } else if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const nextZoom = Math.max(1, Math.min(100, timeline.look.zoom + (e.deltaY < 0 ? 6 : -6)));
+      onZoomChange(nextZoom);
+    } else {
+      const shift = (e.deltaY / 700) * visibleSpan;
+      onCenterYearChange(clampCenter(centerYear + shift));
+    }
+  };
+
+  const toggleCategoryFilter = (catId: string) => {
+    setHiddenCategoryIds((prev) =>
+      prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
+    );
+  };
+
+  const fontClass =
+    timeline.settings.fontFamily === 'editorial'
+      ? 'font-editorial-body'
+      : timeline.settings.fontFamily === 'mono'
+      ? 'font-timeline-mono'
+      : '';
+
+  const headingFontClass =
+    timeline.settings.fontFamily === 'editorial' ? 'font-editorial-display' : '';
+
+  const sortedAllStories = useMemo(
+    () => [...filteredStories].sort((a, b) => a.sortKey - b.sortKey),
+    [filteredStories]
+  );
+
+  const jumpToAdjacentStory = (dir: -1 | 1) => {
+    if (sortedAllStories.length === 0) return;
+    if (dir === 1) {
+      const next = sortedAllStories.find((s) => s.sortKey > centerYear + 0.001) ?? sortedAllStories[0];
+      onCenterYearChange(next.sortKey);
+    } else {
+      const prev =
+        [...sortedAllStories].reverse().find((s) => s.sortKey < centerYear - 0.001) ??
+        sortedAllStories[sortedAllStories.length - 1];
+      onCenterYearChange(prev.sortKey);
+    }
+  };
+
+  return (
+    <div
+      className={`relative flex flex-1 flex-col overflow-hidden select-none ${fontClass}`}
+      style={{ backgroundColor: timeline.look.backgroundColor }}
+      data-testid="timeline-canvas"
+      data-view-mode={timeline.look.viewMode}
+    >
+      {/* Optional Background Image */}
+      {timeline.look.backgroundImage && (
+        <div className="pointer-events-none absolute inset-0 z-0">
+          <img
+            src={timeline.look.backgroundImage}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover opacity-35"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/25 to-black/65" />
+        </div>
+      )}
+
+      {/* Main Interactive Stage */}
+      <div
+        ref={stageRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+        className={`relative flex-1 overflow-hidden ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+      >
+        {/* 2D VIEWPORT */}
+        {timeline.look.viewMode === '2d' ? (
+          <>
+            {/* Alternating Zebra Vertical Interval Columns */}
+            <div className="pointer-events-none absolute inset-0 z-0">
+              {columns.map((col) => (
+                <div
+                  key={col.key}
+                  className="absolute top-0 bottom-0 border-r border-white/[0.04]"
+                  style={{
+                    left: `${col.leftPct}%`,
+                    width: `${col.widthPct}%`,
+                    backgroundColor: col.isOdd
+                      ? 'rgba(255, 255, 255, 0.065)'
+                      : 'rgba(0, 0, 0, 0.09)',
+                  }}
+                />
+              ))}
+
+              {/* Period Subtle Highlights on Stage */}
+              {timeline.periods.map((period) => {
+                const pStart =
+                  period.startDate.era === 'BC' ? -period.startDate.year : period.startDate.year;
+                const pEnd =
+                  period.endDate.era === 'BC' ? -period.endDate.year : period.endDate.year;
+                const leftPct = ((pStart - viewStart) / visibleSpan) * 100;
+                const widthPct = ((pEnd - pStart) / visibleSpan) * 100;
+                if (leftPct + widthPct < 0 || leftPct > 100) return null;
+                return (
+                  <div
+                    key={period.id}
+                    className="absolute top-0 bottom-0 opacity-[0.07]"
+                    style={{
+                      left: `${leftPct}%`,
+                      width: `${Math.max(1, widthPct)}%`,
+                      backgroundColor: period.color,
+                    }}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Category Swimlane Guides when layout === 'categories' */}
+            {timeline.look.layout === 'categories' && timeline.categories.length > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 top-20 bottom-6 z-10 flex flex-col">
+                {timeline.categories.map((cat) => (
+                  <div
+                    key={cat.id}
+                    className="relative flex-1 border-b border-white/10 px-4 pt-2"
+                  >
+                    <span
+                      className="inline-block rounded bg-black/45 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-white backdrop-blur-sm"
+                      style={{ borderBottom: `2px solid ${cat.color}` }}
+                    >
+                      {cat.title}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Story Cards Layer */}
+            <div className="absolute inset-x-0 top-24 sm:top-20 bottom-6 z-20">
+              {placed2D.length === 0 && (
+                <div className="flex h-full items-center justify-center p-6">
+                  <div className="max-w-sm rounded-xl border border-white/15 bg-black/45 px-6 py-5 text-center backdrop-blur-md">
+                    <p className="text-sm font-semibold text-white">
+                      В этом отрезке времени историй пока нет
+                    </p>
+                    <p className="mt-1.5 text-xs text-white/75 leading-relaxed">
+                      Передвиньте нижний ползунок, измените масштаб или добавьте новую историю в правой панели редактора.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {placed2D.map((item) => {
+                const { story, xPct, endXPct, lane, categoryColor } = item;
+                const primaryImg = getPrimaryImage(story.media);
+                const imgBroken = failedImages[story.id];
+                const isSelected = selectedStoryId === story.id;
+                const hasVideo = story.media.some((m) => m.type === 'video');
+                const hasAudio = story.media.some((m) => m.type === 'audio');
+                const laneCount =
+                  timeline.look.layout === 'categories'
+                    ? Math.max(1, timeline.categories.length)
+                    : 4;
+                const topPct =
+                  laneCount === 4
+                    ? [15, 39, 63, 85][lane % 4]
+                    : ((lane + 0.5) / laneCount) * 100;
+                const isColoredMode = timeline.look.layout === 'colored';
+
+                return (
+                  <div
+                    key={story.id}
+                    data-story-card="true"
+                    className="group absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 hover:z-40"
+                    style={{
+                      left: `${xPct}%`,
+                      top: `${Math.max(13, Math.min(87, topPct))}%`,
+                      zIndex: isSelected ? 35 : 20 + lane,
+                    }}
+                  >
+                    {/* Duration span bar when story has endDate */}
+                    {endXPct !== null && endXPct > xPct + 1 && (
+                      <div
+                        className="pointer-events-none absolute top-full left-1/2 mt-1 h-1.5 rounded-full opacity-75"
+                        style={{
+                          width: `${Math.min(480, Math.max(24, (endXPct - xPct) * 8))}px`,
+                          backgroundColor: categoryColor,
+                        }}
+                      />
+                    )}
+
+                    {/* Card Shell */}
+                    <div
+                      className={`relative w-[206px] sm:w-[244px] rounded-md shadow-xl transition-all duration-150 ${
+                        isSelected
+                          ? 'ring-2 ring-white shadow-2xl scale-[1.03]'
+                          : 'hover:scale-[1.02] hover:shadow-2xl'
+                      }`}
+                      style={{
+                        backgroundColor: isColoredMode ? categoryColor : 'rgba(22, 18, 34, 0.92)',
+                        border: isColoredMode
+                          ? '1px solid rgba(255,255,255,0.28)'
+                          : `1px solid rgba(255,255,255,0.16)`,
+                      }}
+                    >
+                      {/* Top subtle color hairline bar (not a thick left border!) */}
+                      {!isColoredMode && (
+                        <div
+                          className="h-1 w-full rounded-t-md"
+                          style={{ backgroundColor: categoryColor }}
+                        />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenStoryModal(story)}
+                        className="block w-full text-left p-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-md"
+                        aria-label={`Открыть историю: ${story.title}`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          {primaryImg && !imgBroken && (
+                            <div className="h-12 w-14 shrink-0 overflow-hidden rounded bg-black/30">
+                              <img
+                                src={primaryImg.url}
+                                alt={story.title}
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedImages((prev) => ({ ...prev, [story.id]: true }))
+                                }
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`text-[13px] font-bold leading-snug line-clamp-2 ${headingFontClass} ${
+                                isColoredMode ? 'text-[#130e1d]' : 'text-white'
+                              }`}
+                            >
+                              {story.title}
+                            </p>
+                            <p
+                              className={`mt-1 text-[11px] font-timeline-mono ${
+                                isColoredMode ? 'text-[#1d162c]/80' : 'text-white/70'
+                              }`}
+                            >
+                              {formatDateRange(
+                                story.startDate,
+                                story.endDate,
+                                timeline.settings.dateFormat
+                              )}
+                            </p>
+                          </div>
+                        </div>
+
+                        {story.intro && (
+                          <p
+                            className={`mt-2 text-[11.5px] leading-relaxed line-clamp-2 ${
+                              isColoredMode ? 'text-[#181226]/85' : 'text-white/75'
+                            }`}
+                          >
+                            {story.intro}
+                          </p>
+                        )}
+
+                        {(hasVideo || hasAudio || story.media.length > 1) && (
+                          <div
+                            className={`mt-2 flex items-center gap-2 text-[10.5px] ${
+                              isColoredMode ? 'text-[#181226]/75' : 'text-white/60'
+                            }`}
+                          >
+                            {story.media.filter((m) => m.type === 'image').length > 0 && (
+                              <span className="inline-flex items-center gap-1">
+                                <ImageIcon className="h-3 w-3" />
+                                {story.media.filter((m) => m.type === 'image').length}
+                              </span>
+                            )}
+                            {hasVideo && (
+                              <span className="inline-flex items-center gap-1">
+                                <Film className="h-3 w-3" />
+                                Видео
+                              </span>
+                            )}
+                            {hasAudio && (
+                              <span className="inline-flex items-center gap-1">
+                                <Music className="h-3 w-3" />
+                                Аудио
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </button>
+
+                      {/* Direct Edit button on card (requested in prompt!) */}
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditStory(story);
+                          }}
+                          className="absolute -top-2.5 -right-2.5 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-[#14111c] text-white/85 opacity-0 shadow-md transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-indigo-600 hover:text-white"
+                          title="Редактировать историю"
+                          aria-label={`Редактировать историю: ${story.title}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
+                      {/* Speech-bubble downward pointer tail (matching screenshot!) */}
+                      <div
+                        className="pointer-events-none absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45"
+                        style={{
+                          backgroundColor: isColoredMode ? categoryColor : 'rgba(22, 18, 34, 0.92)',
+                          borderRight: '1px solid rgba(255,255,255,0.18)',
+                          borderBottom: '1px solid rgba(255,255,255,0.18)',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          /* 3D PERSPECTIVE VIEWPORT */
+          <div className="lenta-3d-stage relative h-full w-full overflow-hidden">
+            {/* Horizon sky glow */}
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-[34%] bg-gradient-to-b from-black/75 via-black/40 to-transparent"
+            />
+
+            {/* Receding 3D Timeline Runway Plane */}
+            <div
+              className="pointer-events-none absolute inset-x-[-20%] bottom-[-8%] h-[82%] origin-bottom"
+              style={{
+                transform: `rotateX(${timeline.look.panel3dAngle}deg)`,
+                background: `repeating-linear-gradient(
+                  to top,
+                  rgba(255,255,255,0.09) 0px,
+                  rgba(255,255,255,0.09) 48px,
+                  rgba(0,0,0,0.18) 48px,
+                  rgba(0,0,0,0.18) 96px
+                )`,
+                borderTop: '2px solid rgba(255,255,255,0.22)',
+              }}
+            >
+              {/* Longitudinal guide rails */}
+              <div className="absolute inset-y-0 left-[25%] w-px bg-white/15" />
+              <div className="absolute inset-y-0 left-[50%] w-[2px] bg-white/25" />
+              <div className="absolute inset-y-0 left-[75%] w-px bg-white/15" />
+            </div>
+
+            {/* 3D Projected Story Cards */}
+            <div className="absolute inset-0 flex items-center justify-center">
+              {placed3D.length === 0 ? (
+                <div className="rounded-xl border border-white/15 bg-black/55 px-6 py-4 text-center backdrop-blur-md">
+                  <p className="text-sm font-semibold text-white">Передвиньте ползунок в 3D-пространстве</p>
+                  <p className="mt-1 text-xs text-white/70">
+                    Карточки историй будут плавно приближаться вдоль временного коридора.
+                  </p>
+                </div>
+              ) : (
+                placed3D.map((card) => {
+                  const primaryImg = getPrimaryImage(card.story.media);
+                  const imgBroken = failedImages[card.story.id];
+                  return (
+                    <div
+                      key={card.story.id}
+                      data-story-card="true"
+                      className="group absolute transition-transform duration-150"
+                      style={{
+                        transform: `translate3d(${card.translateX}px, ${card.translateY}px, 0) scale(${card.scale})`,
+                        opacity: card.opacity,
+                        zIndex: card.zIndex,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenStoryModal(card.story)}
+                        className="w-[260px] overflow-hidden rounded-lg border border-white/20 bg-[#171324]/95 text-left shadow-2xl backdrop-blur-md transition-all hover:border-white/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                      >
+                        <div
+                          className="h-1.5 w-full"
+                          style={{ backgroundColor: card.categoryColor }}
+                        />
+                        {primaryImg && !imgBroken && (
+                          <div className="h-32 w-full overflow-hidden bg-black/40">
+                            <img
+                              src={primaryImg.url}
+                              alt={card.story.title}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedImages((prev) => ({ ...prev, [card.story.id]: true }))
+                              }
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                        )}
+                        <div className="p-3">
+                          <p className="text-[11px] font-timeline-mono text-white/65">
+                            {formatTimelineDate(card.story.startDate, timeline.settings.dateFormat)} ·{' '}
+                            {card.categoryTitle}
+                          </p>
+                          <h3
+                            className={`mt-1 text-sm font-bold text-white leading-snug line-clamp-2 ${headingFontClass}`}
+                          >
+                            {card.story.title}
+                          </h3>
+                          {card.story.intro && (
+                            <p className="mt-1.5 text-xs text-white/75 line-clamp-2 leading-relaxed">
+                              {card.story.intro}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TOP-LEFT ACTIVE PERIOD OVERLAY (cleanly below date badge on narrow mobile!) */}
+        {activePeriod && (
+          <div className="pointer-events-none absolute top-10 sm:top-3.5 left-3.5 sm:left-4 z-30 max-w-[260px] sm:max-w-sm">
+            <h2
+              className={`text-base sm:text-2xl font-bold tracking-tight text-white drop-shadow leading-tight ${headingFontClass}`}
+            >
+              {activePeriod.title}
+            </h2>
+            <p className="mt-0.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-white/80 uppercase font-timeline-mono">
+              {formatTimelineDate(activePeriod.startDate, 'MMMM yyyy')} —{' '}
+              {formatTimelineDate(activePeriod.endDate, 'MMMM yyyy')}
+            </p>
+          </div>
+        )}
+
+        {/* TOP-CENTER CURRENT DATE INDICATOR (matches screenshot!) */}
+        <div className="pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2">
+          <div
+            data-testid="current-date-indicator"
+            className="rounded-sm bg-gradient-to-r from-transparent via-black/70 to-transparent px-8 sm:px-10 py-1 text-center text-xs sm:text-sm font-semibold tracking-wide text-white whitespace-nowrap font-timeline-mono"
+          >
+            {centerIndicator}
+          </div>
+        </div>
+
+        {/* LEFT / RIGHT FLOATING STORY JUMP ARROWS */}
+        <button
+          type="button"
+          onClick={() => jumpToAdjacentStory(-1)}
+          aria-label="Перейти к предыдущей истории на шкале"
+          className="absolute top-1/2 left-3 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => jumpToAdjacentStory(1)}
+          aria-label="Перейти к следующей истории на шкале"
+          className="absolute top-1/2 right-3 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+
+        {/* BOTTOM-RIGHT FLOATING VIEW TOOLS WRENCH BUTTON (matches screenshot!) */}
+        <div className="absolute right-3.5 bottom-3.5 z-30 flex items-end gap-2">
+          {timeline.settings.show3dButton && (
+            <button
+              type="button"
+              onClick={onToggleViewMode}
+              className={`flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition-colors whitespace-nowrap ${
+                timeline.look.viewMode === '3d'
+                  ? 'border-white/40 bg-white text-[#14111d]'
+                  : 'border-white/20 bg-black/65 text-white hover:bg-black/85'
+              }`}
+              aria-label="Переключить 2D и 3D-вид"
+            >
+              <Box className="h-3.5 w-3.5" />
+              {timeline.look.viewMode === '3d' ? '2D-вид' : '3D-вид'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setToolsOpen((o) => !o)}
+            aria-label="Инструменты просмотра шкалы"
+            aria-expanded={toolsOpen}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#1a1626] shadow-lg transition-transform hover:scale-105"
+          >
+            {toolsOpen ? <X className="h-4 w-4" /> : <Wrench className="h-4 w-4" />}
+          </button>
+        </div>
+
+        {/* VIEW TOOLS POPOVER */}
+        {toolsOpen && (
+          <div className="absolute right-3.5 bottom-14 z-40 w-72 rounded-xl border border-white/15 bg-[#15121f]/95 p-4 text-white shadow-2xl backdrop-blur-md">
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-xs font-bold tracking-wide text-white/90">
+                Инструменты просмотра
+              </span>
+              <button
+                type="button"
+                onClick={onOpenAbout}
+                className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-200"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                О шкале
+              </button>
+            </div>
+
+            {timeline.settings.showSearch && (
+              <div className="mt-3">
+                <label className="sr-only" htmlFor="canvas-story-search">
+                  Поиск историй на шкале
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-white/50" />
+                  <input
+                    id="canvas-story-search"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Найти событие или год..."
+                    className="w-full rounded-lg border border-white/15 bg-white/10 py-1.5 pr-3 pl-8 text-xs text-white placeholder:text-white/45 focus:border-white/40 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {timeline.settings.showZoomControls && (
+              <div className="mt-3">
+                <div className="flex items-center justify-between text-xs text-white/75">
+                  <span>Масштаб</span>
+                  <span className="font-timeline-mono">{timeline.look.zoom}%</span>
+                </div>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onZoomChange(Math.max(1, timeline.look.zoom - 10))}
+                    aria-label="Уменьшить масштаб"
+                    className="flex h-7 w-7 items-center justify-center rounded bg-white/10 hover:bg-white/20"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <input
+                    type="range"
+                    min={1}
+                    max={100}
+                    value={timeline.look.zoom}
+                    onChange={(e) => onZoomChange(Number(e.target.value))}
+                    aria-label="Ползунок масштаба"
+                    className="h-1.5 flex-1 accent-indigo-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onZoomChange(Math.min(100, timeline.look.zoom + 10))}
+                    aria-label="Увеличить масштаб"
+                    className="flex h-7 w-7 items-center justify-center rounded bg-white/10 hover:bg-white/20"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {timeline.categories.length > 0 && (
+              <div className="mt-3 border-t border-white/10 pt-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-white/80">
+                  <Layers className="h-3.5 w-3.5" />
+                  Фильтр категорий
+                </div>
+                <div className="mt-2 space-y-1.5 max-h-36 overflow-y-auto lenta-scroll">
+                  {timeline.categories.map((cat) => {
+                    const active = !hiddenCategoryIds.includes(cat.id);
+                    return (
+                      <label
+                        key={cat.id}
+                        className="flex cursor-pointer items-center gap-2 text-xs text-white/85"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={active}
+                          onChange={() => toggleCategoryFilter(cat.id)}
+                          className="h-3.5 w-3.5 rounded accent-indigo-400"
+                        />
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                          style={{ backgroundColor: cat.color }}
+                        />
+                        <span className="truncate">{cat.title}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* SIGNATURE INTERACTIVE BOTTOM SCRUBBER & RULER */}
+      {timeline.settings.showMinimap && (
+        <BottomScrubber
+          timeline={timeline}
+          columns={columns}
+          centerYear={centerYear}
+          visibleSpan={visibleSpan}
+          onCenterYearChange={onCenterYearChange}
+        />
+      )}
+    </div>
+  );
+};
