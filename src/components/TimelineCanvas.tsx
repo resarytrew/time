@@ -21,6 +21,9 @@ import {
   Pause,
   Search,
   Settings,
+  Palette,
+  Keyboard,
+  Link2,
   X,
 } from 'lucide-react';
 import type { Story, TimelineData } from '../types/timeline';
@@ -51,6 +54,9 @@ interface TimelineCanvasProps {
   onEditStory: (story: Story) => void;
   onOpenAbout: () => void;
   canEdit: boolean;
+  onOpenAppearance?: () => void;
+  onOpenSettings?: () => void;
+  onOpenDetails?: () => void;
 }
 
 export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
@@ -64,6 +70,9 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   onEditStory,
   onOpenAbout,
   canEdit,
+  onOpenAppearance,
+  onOpenSettings,
+  onOpenDetails,
 }) => {
   const canvasRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -224,7 +233,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (categoryBoard && e.pointerType === 'touch') return;
-    if ((e.target as HTMLElement).closest('button, a, input, [data-story-card="true"]')) return;
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea, [data-story-card="true"], .lenta-settings-popover, .lenta-corner-right')) return;
     setDragging(true);
     dragStartRef.current = { x: e.clientX, startCenter: centerYear };
     (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
@@ -390,11 +399,15 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         onPointerCancel={handlePointerUp}
         className={`relative flex-1 overflow-hidden ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
-        {<button type="button" className="studio-tool canvas-fullscreen"
-          onClick={() => void toggleFullscreen()} aria-label={(fullscreen || expanded) ? 'Выйти из полноэкранного режима' : 'На весь экран'}
-          title={(fullscreen || expanded) ? 'Выйти из полноэкранного режима' : 'На весь экран'}>
-          {fullscreen || expanded ? <Minimize size={15} /> : <Maximize size={15} />}
-        </button>}
+        <div className="lenta-corner-right">
+          <button type="button" title="Настройки" aria-label="Инструменты просмотра шкалы" aria-expanded={toolsOpen} onClick={() => { setQuiz(null); setListOpen(false); if (comparison?.open) setCompare({ ...comparison, open: false }); setToolsOpen((o) => !o); }}><Settings size={19} /></button>
+          {timeline.settings.showZoomControls && <>
+            <button type="button" title="Увеличить масштаб" aria-label="Увеличить масштаб" onClick={() => onZoomChange(Math.min(100, timeline.look.zoom + 10))}><Plus size={19} /></button>
+            <button type="button" title="Уменьшить масштаб" aria-label="Уменьшить масштаб" onClick={() => onZoomChange(Math.max(1, timeline.look.zoom - 10))}><Minus size={19} /></button>
+            <button type="button" title="Вся шкала" aria-label="Вся шкала" onClick={() => fitRange(timeline.startYear, timeline.endYear)}><Link2 size={17} /></button>
+            <input type="range" min={1} max={100} value={timeline.look.zoom} onChange={(e) => onZoomChange(Number(e.target.value))} aria-label="Ползунок масштаба" className="lenta-zoom-range" />
+          </>}
+        </div>
         {/* 2D VIEWPORT */}
         {categoryBoard ? (
           <CategoryBoard key={timeline.id} timeline={timeline} stories={filteredStories} start={viewStart} span={visibleSpan}
@@ -821,30 +834,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           <button type="button" className="studio-tool" onClick={() => setTour(null)} aria-label="Завершить показ"><X size={15} /></button>
         </div>}
 
-        {/* TOP-LEFT ACTIVE PERIOD OVERLAY (cleanly below date badge on narrow mobile!) */}
-        {!categoryBoard && activePeriod && (
-          <div className="pointer-events-none absolute top-10 sm:top-3.5 left-3.5 sm:left-4 z-30 max-w-[260px] sm:max-w-sm">
-            <h2
-              className={`text-base sm:text-2xl font-bold tracking-tight text-white drop-shadow leading-tight ${headingFontClass}`}
-            >
-              {activePeriod.title}
-            </h2>
-            <p className="mt-0.5 text-[10px] sm:text-[11px] font-semibold tracking-wider text-white/80 uppercase font-timeline-mono">
-              {formatTimelineDate(activePeriod.startDate, 'MMMM yyyy')} —{' '}
-              {formatTimelineDate(activePeriod.endDate, 'MMMM yyyy')}
-            </p>
-          </div>
-        )}
-
-        {/* TOP-CENTER CURRENT DATE INDICATOR (matches screenshot!) */}
-        <div className="pointer-events-none absolute top-2 left-1/2 z-30 -translate-x-1/2">
-          <div
-            data-testid="current-date-indicator"
-            className="rounded-sm bg-gradient-to-r from-transparent via-black/70 to-transparent px-8 sm:px-10 py-1 text-center text-xs sm:text-sm font-semibold tracking-wide text-white whitespace-nowrap font-timeline-mono"
-          >
-            {centerIndicator}
-          </div>
-        </div>
+        <span className="sr-only" data-testid="current-date-indicator">{centerIndicator}</span>
 
         {/* LEFT / RIGHT FLOATING STORY JUMP ARROWS */}
         <button
@@ -864,40 +854,9 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           <ChevronRight className="h-5 w-5" />
         </button>
 
-        {/* BOTTOM-RIGHT FLOATING VIEW TOOLS WRENCH BUTTON (matches screenshot!) */}
-        <div className="absolute right-3.5 bottom-3.5 z-30 flex items-end gap-2">
-          <button type="button" className="studio-tool" aria-label="Список событий" title="Список событий" aria-expanded={listOpen} onClick={() => { setQuiz(null); setTour(null); setToolsOpen(false); if (comparison?.open) setCompare({ ...comparison, open: false }); setListOpen(!listOpen); }}><List size={15} /></button>
-          {categoryBoard && timeline.settings.showZoomControls && <button type="button" className="studio-tool" onClick={() => fitRange(timeline.startYear, timeline.endYear)}>Вся шкала</button>}
-          {timeline.settings.show3dButton && (
-            <button
-              type="button"
-              onClick={onToggleViewMode}
-              className={`flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold shadow-lg backdrop-blur-md transition-colors whitespace-nowrap ${
-                timeline.look.viewMode === '3d'
-                  ? 'border-white/40 bg-white text-[#14111d]'
-                  : 'border-white/20 bg-black/65 text-white hover:bg-black/85'
-              }`}
-              aria-label="Переключить 2D и 3D-вид"
-            >
-              <Box className="h-3.5 w-3.5" />
-              {timeline.look.viewMode === '3d' ? '2D-вид' : '3D-вид'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => { setQuiz(null); setListOpen(false); if (comparison?.open) setCompare({ ...comparison, open: false }); setToolsOpen((o) => !o); }}
-            aria-label="Инструменты просмотра шкалы"
-            aria-expanded={toolsOpen}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#1a1626] shadow-lg transition-transform hover:scale-105"
-          >
-            {toolsOpen ? <X className="h-4 w-4" /> : <Settings className="h-4 w-4" />}
-          </button>
-        </div>
-
         {/* VIEW TOOLS POPOVER */}
         {toolsOpen && (
-          <div className="absolute right-3.5 bottom-14 z-40 max-h-[calc(100%-4rem)] w-72 max-w-[calc(100%-1.75rem)] overflow-auto rounded-xl border border-white/15 bg-[#112238]/95 p-4 text-white shadow-2xl backdrop-blur-md">
+          <div className="lenta-settings-popover lenta-scroll">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <span className="text-xs font-bold tracking-wide text-white/90">
                 Инструменты просмотра
@@ -912,11 +871,17 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
               </button>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              {new Set(sortedAllStories.map((story) => story.sortKey)).size >= 3 && <button type="button" className="studio-tool" onClick={startQuiz}><GraduationCap size={15} /> Хроноквиз</button>}
-              {sortedAllStories.length > 0 && <button type="button" className="studio-tool" onClick={() => { goToTourStep(0, false); setToolsOpen(false); }}><Play size={14} /> Показ событий</button>}
-              {timeline.look.backgroundImage && <button type="button" className="studio-tool" aria-pressed={backgroundVisible} onClick={() => setBackgroundVisible(!backgroundVisible)}><ImageIcon size={14} /> Фон: {backgroundVisible ? 'вкл.' : 'выкл.'}</button>}
-              <button type="button" className="studio-tool" aria-expanded={shortcutsVisible} onClick={() => setShortcutsVisible(!shortcutsVisible)}>Горячие клавиши</button>
+            <div className="lenta-settings-grid">
+              {onOpenAppearance && <button type="button" onClick={() => { setToolsOpen(false); onOpenAppearance(); }}><span><Palette size={21} /></span>Оформление</button>}
+              {timeline.look.backgroundImage && <button type="button" aria-pressed={backgroundVisible} onClick={() => setBackgroundVisible(!backgroundVisible)}><span><ImageIcon size={21} /></span>Фон<small>{backgroundVisible ? 'Вкл.' : 'Выкл.'}</small></button>}
+              {timeline.settings.show3dButton && <button type="button" onClick={onToggleViewMode}><span><Box size={21} /></span>Вид<small>{timeline.look.viewMode === '3d' ? '3D' : '2D'}</small></button>}
+              <button type="button" onClick={() => void toggleFullscreen()}><span>{fullscreen || expanded ? <Minimize size={21} /> : <Maximize size={21} />}</span>{fullscreen || expanded ? 'Свернуть' : 'На весь экран'}</button>
+              <button type="button" aria-expanded={shortcutsVisible} onClick={() => setShortcutsVisible(!shortcutsVisible)}><span><Keyboard size={21} /></span>Горячие клавиши</button>
+              {onOpenSettings && <button type="button" onClick={() => { setToolsOpen(false); onOpenSettings(); }}><span><Settings size={21} /></span>Параметры</button>}
+              {onOpenDetails && <button type="button" onClick={() => { setToolsOpen(false); onOpenDetails(); }}><span><Compass size={21} /></span>Сведения</button>}
+              <button type="button" onClick={() => { setQuiz(null); setTour(null); setToolsOpen(false); setListOpen(true); }}><span><List size={21} /></span>Список событий</button>
+              {new Set(sortedAllStories.map((story) => story.sortKey)).size >= 3 && <button type="button" onClick={startQuiz}><span><GraduationCap size={21} /></span>Хроноквиз</button>}
+              {sortedAllStories.length > 0 && <button type="button" onClick={() => { goToTourStep(0, false); setToolsOpen(false); }}><span><Play size={21} /></span>Показ событий</button>}
             </div>
             {shortcutsVisible && <p className="mt-2 text-xs text-slate-200">Переведите фокус на шкалу клавишей Tab. ← / → — события, + / − — масштаб, 0 — вся шкала.</p>}
 
@@ -952,42 +917,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
               {sortedAllStories.length > 30 && <p className="mt-1 text-xs text-slate-300">Первые 30 результатов. Уточните запрос.</p>}
               <button type="button" className="mt-1 text-xs text-sky-300" onClick={() => setSearchQuery('')}>Сбросить поиск</button>
             </div>}
-
-            {timeline.settings.showZoomControls && (
-              <div className="mt-3">
-                <div className="flex items-center justify-between text-xs text-white/75">
-                  <span>Масштаб</span>
-                  <span className="font-timeline-mono">{timeline.look.zoom}%</span>
-                </div>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onZoomChange(Math.max(1, timeline.look.zoom - 10))}
-                    aria-label="Уменьшить масштаб"
-                    className="flex h-7 w-7 items-center justify-center rounded bg-white/10 hover:bg-white/20"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <input
-                    type="range"
-                    min={1}
-                    max={100}
-                    value={timeline.look.zoom}
-                    onChange={(e) => onZoomChange(Number(e.target.value))}
-                    aria-label="Ползунок масштаба"
-                    className="h-1.5 flex-1 accent-indigo-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => onZoomChange(Math.min(100, timeline.look.zoom + 10))}
-                    aria-label="Увеличить масштаб"
-                    className="flex h-7 w-7 items-center justify-center rounded bg-white/10 hover:bg-white/20"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
 
             {timeline.categories.length > 0 && (
               <div className="mt-3 border-t border-white/10 pt-3">
