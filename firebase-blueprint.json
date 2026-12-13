@@ -192,6 +192,10 @@
           "type": "string",
           "maxLength": 128
         },
+        "groupName": {
+          "type": "string",
+          "maxLength": 80
+        },
         "tags": {
           "type": "array"
         },

@@ -1,18 +1,26 @@
+import { buildTimelineQuiz } from '../utils/timelineQuiz';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Columns2,
   Film,
   Image as ImageIcon,
   Layers,
+  GraduationCap,
+  List,
+  Maximize,
+  Minimize,
   Minus,
   Music,
   Pencil,
   Plus,
+  Play,
+  Pause,
   Search,
-  Wrench,
+  Settings,
   X,
 } from 'lucide-react';
 import type { Story, TimelineData } from '../types/timeline';
@@ -29,6 +37,7 @@ import {
   layoutStories2D,
   layoutStories3D,
 } from '../utils/timelineMath';
+import { CategoryBoard } from './CategoryBoard';
 import { BottomScrubber } from './BottomScrubber';
 
 interface TimelineCanvasProps {
@@ -51,15 +60,30 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   onZoomChange,
   onToggleViewMode,
   selectedStoryId,
-  onOpenStoryModal,
+  onOpenStoryModal: openStoryModal,
   onEditStory,
   onOpenAbout,
   canEdit,
 }) => {
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const categoryBoard = timeline.look.viewMode === '2d' && timeline.look.layout === 'categories';
   const [stageWidth, setStageWidth] = useState(1000);
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; startCenter: number } | null>(null);
+  const [quiz, setQuiz] = useState<{ timelineId: string; ids: string[]; picks: string[] } | null>(null);
+  const round = quiz?.timelineId === timeline.id ? quiz : null;
+  const quizStories = (round?.ids ?? []).flatMap((id) => timeline.stories.find((story) => story.id === id) ?? []);
+  const quizFinished = Boolean(round && quizStories.length >= 3 && round.picks.length === quizStories.length);
+  const [compare, setCompare] = useState<{ timelineId: string; ids: string[]; open: boolean } | null>(null);
+  const comparison = compare?.timelineId === timeline.id ? compare : null;
+  const comparedStories = (comparison?.ids ?? []).flatMap((id) => timeline.stories.find((story) => story.id === id) ?? []);
+  const [listOpen, setListOpen] = useState(false);
+  const [backgroundVisible, setBackgroundVisible] = useState(true);
+  const [shortcutsVisible, setShortcutsVisible] = useState(false);
+  const [tour, setTour] = useState<{ timelineId: string; index: number; playing: boolean } | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [hiddenCategoryIds, setHiddenCategoryIds] = useState<string[]>([]);
@@ -78,6 +102,29 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
+
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === canvasRef.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (expanded) { setExpanded(false); return; }
+    if (!document.fullscreenEnabled) { setExpanded(true); return; }
+    try {
+      if (document.fullscreenElement === canvasRef.current) await document.exitFullscreen();
+      else await canvasRef.current?.requestFullscreen();
+    } catch {
+      setExpanded(true);
+    }
+  };
+
+  const onOpenStoryModal = (story: Story) => {
+    if (document.fullscreenElement === canvasRef.current) void document.exitFullscreen().catch(() => {});
+    setExpanded(false);
+    openStoryModal(story);
+  };
 
   const totalSpan = Math.max(2, timeline.endYear - timeline.startYear);
   const visibleSpan = computeVisibleSpan(totalSpan, timeline.look.zoom);
@@ -176,6 +223,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (categoryBoard && e.pointerType === 'touch') return;
     if ((e.target as HTMLElement).closest('button, a, input, [data-story-card="true"]')) return;
     setDragging(true);
     dragStartRef.current = { x: e.clientX, startCenter: centerYear };
@@ -210,6 +258,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         const nextZoom = Math.max(1, Math.min(100, zoom + (e.deltaY < 0 ? 6 : -6)));
         onZoomChange(nextZoom);
       } else {
+        if ((e.target as Element | null)?.closest('[data-category-board], .timeline-index, .timeline-compare')) return;
         // Vertical scroll pans the timeline.
         e.preventDefault();
         const shift = (e.deltaY / 700) * vs;
@@ -254,15 +303,70 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     }
   };
 
+  const tourIndex = tour?.timelineId === timeline.id ? tour.index : -1;
+  const tourStory = sortedAllStories[tourIndex];
+  const tourPlaying = Boolean(tourStory && tour?.playing);
+  const goToTourStep = (index: number, playing: boolean) => {
+    const story = sortedAllStories[index];
+    if (!story) return;
+    setTour({ timelineId: timeline.id, index, playing });
+    onCenterYearChange(story.sortKey);
+  };
+
+  useEffect(() => {
+    if (!tourStory || !tourPlaying) return;
+    const next = sortedAllStories[tourIndex + 1];
+    const timeout = window.setTimeout(() => {
+      if (next) {
+        setTour({ timelineId: timeline.id, index: tourIndex + 1, playing: true });
+        onCenterYearChange(next.sortKey);
+      } else {
+        setTour({ timelineId: timeline.id, index: tourIndex, playing: false });
+      }
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [tourIndex, tourStory, tourPlaying, sortedAllStories, timeline.id, onCenterYearChange]);
+
+  const startQuiz = () => {
+    const options = buildTimelineQuiz(sortedAllStories);
+    if (!options.length) return;
+    setQuiz({ timelineId: timeline.id, ids: options.map((story) => story.id), picks: [] });
+    setTour(null);
+    setToolsOpen(false);
+  };
+
+  const fitRange = (from: number, to: number) => {
+    const wanted = Math.max(0.6, (to - from) * 1.2);
+    let zoom = 1;
+    while (zoom < 100 && computeVisibleSpan(totalSpan, zoom + 1) >= wanted) zoom++;
+    onZoomChange(zoom);
+    onCenterYearChange(clampCenter((from + to) / 2));
+  };
+
+  const handleStageKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.altKey || event.metaKey || event.ctrlKey) return;
+    switch (event.key) {
+      case 'Escape': if (!tourStory && !listOpen && !toolsOpen && !expanded) return; setTour(null); setListOpen(false); setToolsOpen(false); setExpanded(false); break;
+      case 'ArrowLeft': jumpToAdjacentStory(-1); break;
+      case 'ArrowRight': jumpToAdjacentStory(1); break;
+      case '+': case '=': onZoomChange(Math.min(100, timeline.look.zoom + 10)); break;
+      case '-': onZoomChange(Math.max(1, timeline.look.zoom - 10)); break;
+      case '0': fitRange(timeline.startYear, timeline.endYear); break;
+      default: return;
+    }
+    event.preventDefault();
+  };
+
   return (
     <div
-      className={`relative flex flex-1 flex-col overflow-hidden select-none ${fontClass}`}
-      style={{ backgroundColor: timeline.look.backgroundColor }}
+      className={`${expanded ? '!fixed inset-0 z-50' : 'relative'} flex flex-1 flex-col overflow-hidden select-none ${fontClass}`}
+      style={{ backgroundColor: categoryBoard ? '#071424' : timeline.look.backgroundColor }}
+      ref={canvasRef}
       data-testid="timeline-canvas"
       data-view-mode={timeline.look.viewMode}
     >
       {/* Optional Background Image */}
-      {timeline.look.backgroundImage && (
+      {backgroundVisible && timeline.look.backgroundImage && (
         <div className="pointer-events-none absolute inset-0 z-0">
           <img
             src={timeline.look.backgroundImage}
@@ -277,14 +381,26 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       {/* Main Interactive Stage */}
       <div
         ref={stageRef}
+        tabIndex={0}
+        aria-label="Хронология. Стрелки — переход между событиями, плюс и минус — масштаб, 0 — вся шкала"
+        onKeyDown={handleStageKeys}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         className={`relative flex-1 overflow-hidden ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
+        {<button type="button" className="studio-tool canvas-fullscreen"
+          onClick={() => void toggleFullscreen()} aria-label={(fullscreen || expanded) ? 'Выйти из полноэкранного режима' : 'На весь экран'}
+          title={(fullscreen || expanded) ? 'Выйти из полноэкранного режима' : 'На весь экран'}>
+          {fullscreen || expanded ? <Minimize size={15} /> : <Maximize size={15} />}
+        </button>}
         {/* 2D VIEWPORT */}
-        {timeline.look.viewMode === '2d' ? (
+        {categoryBoard ? (
+          <CategoryBoard key={timeline.id} timeline={timeline} stories={filteredStories} start={viewStart} span={visibleSpan}
+            width={stageWidth} hidden={hiddenCategoryIds} selected={tourStory?.id ?? selectedStoryId}
+            onOpen={onOpenStoryModal} onEdit={canEdit && !fullscreen && !expanded ? onEditStory : undefined} onFocusPeriod={fitRange} />
+        ) : timeline.look.viewMode === '2d' ? (
           <>
             {/* Alternating Zebra Vertical Interval Columns */}
             <div className="pointer-events-none absolute inset-0 z-0">
@@ -325,25 +441,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
               })}
             </div>
 
-            {/* Category Swimlane Guides when layout === 'categories' */}
-            {timeline.look.layout === 'categories' && timeline.categories.length > 0 && (
-              <div className="pointer-events-none absolute inset-x-0 top-20 bottom-6 z-10 flex flex-col">
-                {timeline.categories.map((cat) => (
-                  <div
-                    key={cat.id}
-                    className="relative flex-1 border-b border-white/10 px-4 pt-2"
-                  >
-                    <span
-                      className="inline-block rounded bg-black/45 px-2.5 py-0.5 text-xs font-semibold tracking-wide text-white backdrop-blur-sm"
-                      style={{ borderBottom: `2px solid ${cat.color}` }}
-                    >
-                      {cat.title}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
             {/* Story Cards Layer */}
             <div className="absolute inset-x-0 top-24 sm:top-20 bottom-6 z-20">
               {placed2D.length === 0 && (
@@ -363,7 +460,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                 const { story, xPct, endXPct, lane, categoryColor } = item;
                 const primaryImg = getPrimaryImage(story.media);
                 const imgBroken = failedImages[story.id];
-                const isSelected = selectedStoryId === story.id;
+                const isSelected = (tourStory?.id ?? selectedStoryId) === story.id;
                 const hasVideo = story.media.some((m) => m.type === 'video');
                 const hasAudio = story.media.some((m) => m.type === 'audio');
                 const laneCount =
@@ -501,7 +598,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                       </button>
 
                       {/* Direct Edit button on card (requested in prompt!) */}
-                      {canEdit && (
+                      {canEdit && !fullscreen && !expanded && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -631,8 +728,101 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           </div>
         )}
 
+        {round && quizStories.length >= 3 && <section className="timeline-compare timeline-quiz lenta-scroll" aria-label="Хроноквиз">
+          <header><div><h2>Хроноквиз</h2><small>Выберите события от самого раннего к самому позднему.</small></div>
+            <button type="button" className="studio-tool" onClick={() => setQuiz(null)} aria-label="Закрыть хроноквиз"><X size={15} /></button>
+          </header>
+          {!quizFinished ? <div className="timeline-quiz-body">
+            <p>Выбрано: {round.picks.length} из {quizStories.length}</p>
+            {quizStories.map((story) => {
+              const position = round.picks.indexOf(story.id);
+              return <button key={story.id} type="button" className="timeline-quiz-option" disabled={position >= 0}
+                onClick={() => setQuiz({ ...round, picks: [...round.picks, story.id] })}>
+                <span aria-hidden="true">{position < 0 ? '–' : position + 1}</span>{story.title}
+              </button>;
+            })}
+            <button type="button" className="studio-tool" disabled={!round.picks.length} onClick={() => setQuiz({ ...round, picks: round.picks.slice(0, -1) })}>Отменить последний выбор</button>
+          </div> : <div className="timeline-quiz-body">
+            <p role="status"><strong>{[...quizStories].sort((a, b) => a.sortKey - b.sortKey).every((story, index) => story.id === round.picks[index]) ? 'Всё верно!' : 'Не совсем. Вот правильный порядок:'}</strong></p>
+            {[...quizStories].sort((a, b) => a.sortKey - b.sortKey).map((story, index) => <button type="button" className="timeline-quiz-option" key={story.id}
+              onClick={() => { setQuiz(null); onCenterYearChange(story.sortKey); onOpenStoryModal(story); }}>
+              <span>{index + 1}</span><span className="timeline-index-date">{formatTimelineDate(story.startDate, timeline.settings.dateFormat)}</span> {story.title}
+            </button>)}
+            <button type="button" className="studio-tool" onClick={startQuiz}>Новый раунд</button>
+          </div>}
+        </section>}
+
+        {comparison?.open && comparedStories.length === 2 && <section className="timeline-compare lenta-scroll" aria-label="Сравнение событий">
+          <header><div><h2>Сравнение событий</h2><small>Два события рядом. Даты и описание — без переключения карточек.</small></div>
+            <button type="button" className="studio-tool" onClick={() => { setCompare({ ...comparison, open: false }); setListOpen(true); }} aria-label="Вернуться к списку"><X size={15} /></button>
+          </header>
+          <div className="timeline-compare-grid">
+            {[...comparedStories].sort((a, b) => a.sortKey - b.sortKey).map((story) => {
+              const category = timeline.categories.find((item) => item.id === story.categoryId);
+              const image = getPrimaryImage(story.media);
+              return <article key={story.id}>
+                {image && !failedImages[story.id] && <img loading="lazy" src={image.url} alt={image.caption || ''}
+                  onError={() => setFailedImages((prev) => ({ ...prev, [story.id]: true }))} />}
+                <div className="timeline-compare-content">
+                  <p className="timeline-index-date">{formatDateRange(story.startDate, story.endDate, timeline.settings.dateFormat)}</p>
+                  <h3>{story.title}</h3>
+                  {(category || story.groupName) && <small>{[category?.title, story.groupName].filter(Boolean).join(' · ')}</small>}
+                  {(story.intro || story.body) && <p>{story.intro || story.body.split(/\n\s*\n/)[0]}</p>}
+                  <button type="button" className="studio-tool" onClick={() => {
+                    setCompare({ ...comparison, open: false }); onCenterYearChange(story.sortKey); onOpenStoryModal(story);
+                  }}>Открыть событие</button>
+                </div>
+              </article>;
+            })}
+          </div>
+        </section>}
+
+        {listOpen && <section className="timeline-index lenta-scroll" aria-label="Список событий">
+          <header><div><h2>События по порядку</h2><small>В списке: {sortedAllStories.length}</small></div>
+            <button type="button" className="studio-tool" onClick={() => setListOpen(false)} aria-label="Закрыть список событий"><X size={15} /></button>
+          </header>
+          <div className="timeline-index-compare">
+            {!comparison ? <button type="button" className="studio-tool" onClick={() => setCompare({ timelineId: timeline.id, ids: [], open: false })}><Columns2 size={15} /> Сравнить события</button> : <>
+              <span>Выбрано: {comparedStories.length} из 2</span>
+              <button type="button" className="studio-tool" disabled={comparedStories.length !== 2} onClick={() => { setCompare({ ...comparison, open: true }); setListOpen(false); }}>Сравнить</button>
+              <button type="button" className="studio-tool" onClick={() => setCompare(null)}>Сбросить</button>
+            </>}
+          </div>
+          {sortedAllStories.length === 0 && <p className="category-empty">Нет событий по текущим фильтрам.</p>}
+          <ol>
+            {sortedAllStories.map((story) => {
+              const category = timeline.categories.find((item) => item.id === story.categoryId);
+              const checked = comparison?.ids.includes(story.id) ?? false;
+              return <li key={story.id} className={comparison ? 'timeline-index-pick' : undefined}>
+                {comparison && <input type="checkbox" aria-label={`Выбрать для сравнения: ${story.title}`} checked={checked}
+                  disabled={!checked && comparedStories.length >= 2}
+                  onChange={() => setCompare({ ...comparison, ids: checked ? comparison.ids.filter((id) => id !== story.id) : [...comparedStories.map((item) => item.id), story.id] })} />}
+                <button type="button" className="timeline-index-event" onClick={() => { setListOpen(false); setTour(null); onCenterYearChange(story.sortKey); onOpenStoryModal(story); }}>
+                  <span className="timeline-index-date">{formatDateRange(story.startDate, story.endDate, timeline.settings.dateFormat)}</span>
+                  <span className="timeline-index-description"><strong>{story.title}</strong>
+                    {category && <small><span className="timeline-index-dot" style={{ backgroundColor: category.color }} />{category.title}</small>}
+                    {story.intro && <span className="timeline-index-intro">{story.intro}</span>}
+                  </span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </li>;
+            })}
+          </ol>
+        </section>}
+
+        {tourStory && <div className="timeline-tour" role="region" aria-label="Показ хронологии">
+          <button type="button" className="studio-tool" disabled={tourIndex === 0} onClick={() => goToTourStep(tourIndex - 1, false)} aria-label="Предыдущее событие"><ChevronLeft size={15} /></button>
+          <button type="button" className="studio-tool" onClick={() => goToTourStep(tourIndex, !tourPlaying)} aria-label={tourPlaying ? 'Пауза' : 'Автопоказ'}>{tourPlaying ? <Pause size={15} /> : <Play size={15} />}</button>
+          <button type="button" className="timeline-tour-title" onClick={() => { goToTourStep(tourIndex, false); onOpenStoryModal(tourStory); }}>
+            <small>{tourIndex + 1} / {sortedAllStories.length} · {formatTimelineDate(tourStory.startDate, 'yyyy')}</small>
+            <strong>{tourStory.title}</strong>
+          </button>
+          <button type="button" className="studio-tool" disabled={tourIndex + 1 >= sortedAllStories.length} onClick={() => goToTourStep(tourIndex + 1, false)} aria-label="Следующее событие"><ChevronRight size={15} /></button>
+          <button type="button" className="studio-tool" onClick={() => setTour(null)} aria-label="Завершить показ"><X size={15} /></button>
+        </div>}
+
         {/* TOP-LEFT ACTIVE PERIOD OVERLAY (cleanly below date badge on narrow mobile!) */}
-        {activePeriod && (
+        {!categoryBoard && activePeriod && (
           <div className="pointer-events-none absolute top-10 sm:top-3.5 left-3.5 sm:left-4 z-30 max-w-[260px] sm:max-w-sm">
             <h2
               className={`text-base sm:text-2xl font-bold tracking-tight text-white drop-shadow leading-tight ${headingFontClass}`}
@@ -661,7 +851,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           type="button"
           onClick={() => jumpToAdjacentStory(-1)}
           aria-label="Перейти к предыдущей истории на шкале"
-          className="absolute top-1/2 left-3 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
+          className="absolute bottom-3.5 left-3 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
@@ -669,13 +859,15 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           type="button"
           onClick={() => jumpToAdjacentStory(1)}
           aria-label="Перейти к следующей истории на шкале"
-          className="absolute top-1/2 right-3 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
+          className="absolute bottom-3.5 left-16 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
         >
           <ChevronRight className="h-5 w-5" />
         </button>
 
         {/* BOTTOM-RIGHT FLOATING VIEW TOOLS WRENCH BUTTON (matches screenshot!) */}
         <div className="absolute right-3.5 bottom-3.5 z-30 flex items-end gap-2">
+          <button type="button" className="studio-tool" aria-label="Список событий" title="Список событий" aria-expanded={listOpen} onClick={() => { setQuiz(null); setTour(null); setToolsOpen(false); if (comparison?.open) setCompare({ ...comparison, open: false }); setListOpen(!listOpen); }}><List size={15} /></button>
+          {categoryBoard && timeline.settings.showZoomControls && <button type="button" className="studio-tool" onClick={() => fitRange(timeline.startYear, timeline.endYear)}>Вся шкала</button>}
           {timeline.settings.show3dButton && (
             <button
               type="button"
@@ -694,31 +886,39 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
 
           <button
             type="button"
-            onClick={() => setToolsOpen((o) => !o)}
+            onClick={() => { setQuiz(null); setListOpen(false); if (comparison?.open) setCompare({ ...comparison, open: false }); setToolsOpen((o) => !o); }}
             aria-label="Инструменты просмотра шкалы"
             aria-expanded={toolsOpen}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#1a1626] shadow-lg transition-transform hover:scale-105"
           >
-            {toolsOpen ? <X className="h-4 w-4" /> : <Wrench className="h-4 w-4" />}
+            {toolsOpen ? <X className="h-4 w-4" /> : <Settings className="h-4 w-4" />}
           </button>
         </div>
 
         {/* VIEW TOOLS POPOVER */}
         {toolsOpen && (
-          <div className="absolute right-3.5 bottom-14 z-40 w-72 rounded-xl border border-white/15 bg-[#15121f]/95 p-4 text-white shadow-2xl backdrop-blur-md">
+          <div className="absolute right-3.5 bottom-14 z-40 max-h-[calc(100%-4rem)] w-72 max-w-[calc(100%-1.75rem)] overflow-auto rounded-xl border border-white/15 bg-[#112238]/95 p-4 text-white shadow-2xl backdrop-blur-md">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <span className="text-xs font-bold tracking-wide text-white/90">
                 Инструменты просмотра
               </span>
               <button
                 type="button"
-                onClick={onOpenAbout}
+                onClick={() => { if (fullscreen) void document.exitFullscreen().catch(() => {}); setExpanded(false); onOpenAbout(); }}
                 className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-200"
               >
                 <Compass className="h-3.5 w-3.5" />
                 О шкале
               </button>
             </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {new Set(sortedAllStories.map((story) => story.sortKey)).size >= 3 && <button type="button" className="studio-tool" onClick={startQuiz}><GraduationCap size={15} /> Хроноквиз</button>}
+              {sortedAllStories.length > 0 && <button type="button" className="studio-tool" onClick={() => { goToTourStep(0, false); setToolsOpen(false); }}><Play size={14} /> Показ событий</button>}
+              {timeline.look.backgroundImage && <button type="button" className="studio-tool" aria-pressed={backgroundVisible} onClick={() => setBackgroundVisible(!backgroundVisible)}><ImageIcon size={14} /> Фон: {backgroundVisible ? 'вкл.' : 'выкл.'}</button>}
+              <button type="button" className="studio-tool" aria-expanded={shortcutsVisible} onClick={() => setShortcutsVisible(!shortcutsVisible)}>Горячие клавиши</button>
+            </div>
+            {shortcutsVisible && <p className="mt-2 text-xs text-slate-200">Переведите фокус на шкалу клавишей Tab. ← / → — события, + / − — масштаб, 0 — вся шкала.</p>}
 
             {timeline.settings.showSearch && (
               <div className="mt-3">
@@ -738,6 +938,20 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                 </div>
               </div>
             )}
+
+            {timeline.settings.showSearch && searchQuery.trim() && <div className="mt-2" aria-label="Результаты поиска">
+              <p className="mb-1 text-xs text-slate-300" role="status">Найдено: {sortedAllStories.length}</p>
+              <ul className="max-h-32 space-y-1 overflow-auto">
+                {sortedAllStories.slice(0, 30).map((story) => <li key={story.id}>
+                  <button type="button" className="w-full rounded bg-white/10 px-2 py-1 text-left text-xs hover:bg-white/20"
+                    onClick={() => { onCenterYearChange(story.sortKey); setToolsOpen(false); onOpenStoryModal(story); }}>
+                    <span className="mr-2 text-sky-300">{formatTimelineDate(story.startDate, 'yyyy')}</span>{story.title}
+                  </button>
+                </li>)}
+              </ul>
+              {sortedAllStories.length > 30 && <p className="mt-1 text-xs text-slate-300">Первые 30 результатов. Уточните запрос.</p>}
+              <button type="button" className="mt-1 text-xs text-sky-300" onClick={() => setSearchQuery('')}>Сбросить поиск</button>
+            </div>}
 
             {timeline.settings.showZoomControls && (
               <div className="mt-3">

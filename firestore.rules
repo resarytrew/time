@@ -136,7 +136,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'timelineId', 'authorId', 'title', 'intro', 'body',
-          'startDate', 'endDate', 'sortKey', 'categoryId', 'tags', 'link', 'media',
+          'startDate', 'endDate', 'sortKey', 'categoryId', 'groupName', 'tags', 'link', 'media',
           'createdAt', 'updatedAt'
         ])
         && data.id == storyId
@@ -151,6 +151,7 @@ service cloud.firestore {
         && (!('endDate' in data) || data.endDate == null || (data.endDate is map && data.endDate.keys().size() <= 12))
         && data.sortKey is number
         && data.categoryId is string && data.categoryId.size() <= 128
+        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 80))
         && data.tags is list && data.tags.size() <= 15
         && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
         && data.link is string && data.link.size() <= 1000
@@ -278,7 +279,7 @@ service cloud.firestore {
           && canWriteTimelineStories(timelineId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'intro', 'body', 'startDate', 'endDate', 'sortKey',
-            'categoryId', 'tags', 'link', 'media', 'updatedAt'
+            'categoryId', 'groupName', 'tags', 'link', 'media', 'updatedAt'
           ]);
 
         allow delete: if isVerified()

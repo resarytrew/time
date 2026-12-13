@@ -1,3 +1,4 @@
+import type { StoryTextField } from '../../utils/storyText';
 import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
@@ -57,7 +58,13 @@ interface EditorPanelProps {
   onOpenMyTimelines: () => void;
   onOpenAccount: () => void;
   onOpenHelp: () => void;
+  createRequest: { year: number } | null;
+  onCreateRequestHandled: () => void;
   onAddStory: (story: Story) => void;
+  onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
+  onBulkTags: (ids: string[], tags: string[], remove: boolean) => void;
+  onBulkStories: (ids: string[], categoryId: string | null) => void;
+  onGroupStories: (categoryId: string, ids: string[], name: string, removed?: string[]) => void;
   onUpdateStory: (story: Story) => void;
   onDeleteStory: (storyId: string) => void;
   onFocusStoryDate: (decimalYear: number) => void;
@@ -107,7 +114,13 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
   onOpenMyTimelines,
   onOpenAccount,
   onOpenHelp,
+  createRequest,
+  onCreateRequestHandled,
   onAddStory,
+  onReplaceStoryText,
+  onBulkTags,
+  onBulkStories,
+  onGroupStories,
   onUpdateStory,
   onDeleteStory,
   onFocusStoryDate,
@@ -369,7 +382,13 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
               timeline={timeline}
               selectedStoryId={selectedStoryId}
               onSelectStory={onSelectStory}
+              createRequest={createRequest}
+              onCreateRequestHandled={onCreateRequestHandled}
               onAddStory={onAddStory}
+              onReplaceStoryText={onReplaceStoryText}
+              onBulkTags={onBulkTags}
+              onBulkStories={onBulkStories}
+              onGroupStories={onGroupStories}
               onUpdateStory={onUpdateStory}
               onDeleteStory={onDeleteStory}
               onFocusStoryDate={onFocusStoryDate}
