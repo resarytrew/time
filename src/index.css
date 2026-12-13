@@ -223,3 +223,12 @@
 .studio-actions .studio-save{border-color:#1688ec;background:#0879df;padding-inline:15px}
 .lenta-workspace button:focus-visible,.lenta-header button:focus-visible{outline:2px solid #79bfff;outline-offset:2px}
 @media(max-width:640px){.lenta-header{padding:6px;gap:5px;flex-wrap:wrap}.lenta-brand{gap:6px}.lenta-project-title{max-width:45vw}.lenta-wordmark{font-size:14px}.studio-actions{margin-left:auto}.lenta-corner-left{padding:7px 14px 10px 9px}.lenta-corner-row button{padding:5px 8px;font-size:11px}.lenta-corner-right{width:48px;padding-inline:5px}.lenta-corner-right button{width:31px;height:31px}.category-board{right:49px;padding-inline:6px}.lenta-settings-popover,.lenta-context-editor{right:53px}.lenta-settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.lenta-bottom-ruler{position:relative;padding:4px 14px 10px;background:#101e30;border-top:1px solid #34465b}
+.lenta-overview-rail{margin-top:6px;border-radius:7px;background:#2c4056;box-shadow:inset 0 2px 5px #0005;touch-action:none}
+.lenta-overview-window{border:1px solid #d4e2ef;border-radius:6px;background:#d7eaff16;box-shadow:0 0 0 9999px #0004,inset 0 1px 1px #ffffff30}
+.lenta-overview-window>div{width:5px;background:#dce6ef;border-radius:3px}
+.lenta-overview-rail:active .lenta-overview-window{border-color:#70bfff;background:#70bfff25}
+.lenta-editing .category-board{top:112px}
+.lenta-context-editor{bottom:90px}
+@media(max-width:640px){.lenta-bottom-ruler{padding-inline:6px}.lenta-context-editor{bottom:90px}}
