@@ -1,200 +1,182 @@
-import React, { useMemo, useRef, useState } from 'react';
-import type { TimelineData } from '../types/timeline';
-import { dateToDecimalYear } from '../utils/dateUtils';
-import type { AxisColumn } from '../utils/timelineMath';
+import React, { useRef } from 'react';
+import { ChevronLeft, ChevronRight, Minus, Plus, Scan } from 'lucide-react';
+import type { Story, TimelineData } from '../types/timeline';
+import { computeVisibleSpan, type AxisColumn } from '../utils/timelineMath';
 
-interface BottomScrubberProps {
+interface Props {
   timeline: TimelineData;
+  stories: Story[];
   columns: AxisColumn[];
+  categoryBoard: boolean;
   centerYear: number;
   visibleSpan: number;
   onCenterYearChange: (year: number) => void;
+  onZoom: (zoom: number) => void;
+  onFit: () => void;
+  onJump: (dir: -1 | 1) => void;
 }
 
-export const BottomScrubber: React.FC<BottomScrubberProps> = ({
+export function BottomScrubber({
   timeline,
+  stories,
   columns,
+  categoryBoard,
   centerYear,
   visibleSpan,
   onCenterYearChange,
-}) => {
-  const railRef = useRef<HTMLDivElement>(null);
-  const [isScrubbing, setIsScrubbing] = useState(false);
-
-  const startYear = timeline.startYear;
-  const endYear = Math.max(startYear + 1, timeline.endYear);
-  const totalSpan = endYear - startYear;
-
-  const viewStart = centerYear - visibleSpan / 2;
-  const thumbLeftPct = Math.max(0, Math.min(96, ((viewStart - startYear) / totalSpan) * 100));
-  const thumbWidthPct = Math.max(4, Math.min(100 - thumbLeftPct, (visibleSpan / totalSpan) * 100));
-
-  // Generate clean evenly spaced ticks across the minimap rail
-  const minimapTicks = useMemo(() => {
-    const stepCandidates = [1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000];
-    let step = 10;
-    for (const c of stepCandidates) {
-      if (totalSpan / c <= 12) {
-        step = c;
-        break;
-      }
+  onZoom,
+  onFit,
+  onJump,
+}: Props) {
+  const drag = useRef<{ side: string; offset: number; edge: number } | null>(null);
+  const { startYear, endYear, settings, look } = timeline;
+  const total = Math.max(1, endYear - startYear);
+  const pct = (year: number) => Math.min(100, Math.max(0, ((year - startYear) / total) * 100));
+  const left = pct(centerYear - visibleSpan / 2);
+  const right = pct(centerYear + visibleSpan / 2);
+  const yearAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return startYear + total * Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  };
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const { side, offset, edge } = drag.current;
+    const year = yearAt(e);
+    if (!side) {
+      onCenterYearChange(Math.max(startYear, Math.min(endYear, year - offset)));
+      return;
     }
-    const first = Math.ceil(startYear / step) * step;
-    const ticks: { year: number; pct: number; label: string }[] = [];
-    for (let y = first; y <= endYear; y += step) {
-      const pct = ((y - startYear) / totalSpan) * 100;
-      ticks.push({
-        year: y,
-        pct,
-        label: y < 0 ? `${Math.abs(y)} до н.э.` : String(y),
-      });
-    }
-    return ticks;
-  }, [startYear, endYear, totalSpan]);
-
-  const catColorMap = useMemo(
-    () => new Map(timeline.categories.map((c) => [c.id, c.color])),
-    [timeline.categories]
-  );
-
-  const updateFromClientX = (clientX: number) => {
-    if (!railRef.current) return;
-    const rect = railRef.current.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const nextYear = startYear + ratio * totalSpan;
-    onCenterYearChange(nextYear);
+    const dir = side === 'left' ? -1 : 1;
+    const target = Math.max(computeVisibleSpan(total, 100), dir * (year - edge));
+    const zoom = Math.max(
+      1,
+      Math.min(
+        100,
+        1 + (99 * Math.log(target / (total * 1.05))) / Math.log(computeVisibleSpan(total, 100) / (total * 1.05))
+      )
+    );
+    onZoom(zoom);
+    onCenterYearChange(edge + (dir * computeVisibleSpan(total, zoom)) / 2);
   };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    setIsScrubbing(true);
-    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-    updateFromClientX(e.clientX);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isScrubbing) return;
-    updateFromClientX(e.clientX);
-  };
-
-  const handlePointerUp = () => {
-    setIsScrubbing(false);
-  };
-
+  const zoomBy = (step: number) => onZoom(Math.min(100, Math.max(1, look.zoom + step)));
+  const levels = Math.max(1, timeline.categories.length);
   return (
-    <div className="lenta-bottom-ruler z-30 shrink-0 text-white select-none">
-      {/* Upper Dynamic Date Ruler Synced with Viewport Columns */}
-      <div className="relative h-7 overflow-hidden border-b border-white/10">
-        {columns.map((col) => (
-          <div
-            key={col.key}
-            className="absolute top-0 bottom-0 flex items-center justify-center border-r border-white/[0.06] text-[11px] font-timeline-mono"
-            style={{
-              left: `${col.leftPct}%`,
-              width: `${col.widthPct}%`,
-              backgroundColor: 'transparent',
-              color: col.isMajor ? '#e1ecf7' : 'rgba(190,207,224,0.78)',
-              fontWeight: col.isMajor ? 700 : 500,
-            }}
-          >
-            <span className="truncate px-1">{col.label}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Lower Interactive Minimap Scrubber Rail */}
-      <div
-        ref={railRef}
-        role="slider"
-        tabIndex={0}
-        aria-label="Интерактивный нижний ползунок временной шкалы"
-        aria-valuemin={startYear}
-        aria-valuemax={endYear}
-        aria-valuenow={Math.round(centerYear)}
-        data-testid="bottom-scrubber"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onKeyDown={(e) => {
-          const step = Math.max(0.5, totalSpan * 0.04);
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            onCenterYearChange(Math.min(endYear, centerYear + step));
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            onCenterYearChange(Math.max(startYear, centerYear - step));
-          }
-        }}
-        className="lenta-overview-rail relative h-11 cursor-ew-resize overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-      >
-        {/* Period colored ribbons along minimap */}
-        {timeline.periods.map((period) => {
-          const pStart = dateToDecimalYear(period.startDate);
-          const pEnd = dateToDecimalYear(period.endDate);
-          const left = Math.max(0, ((pStart - startYear) / totalSpan) * 100);
-          const width = Math.max(1.5, ((pEnd - pStart) / totalSpan) * 100);
-          return (
-            <div
-              key={period.id}
-              className="pointer-events-none absolute top-0 bottom-0 flex items-end overflow-hidden px-1.5 pb-1"
-              style={{
-                left: `${left}%`,
-                width: `${Math.min(100 - left, width)}%`,
-                backgroundColor: `${period.color}33`,
-                borderBottom: `2px solid ${period.color}`,
-              }}
-            >
-              <span className="truncate text-[10px] font-medium text-white/80">
-                {period.title}
-              </span>
-            </div>
-          );
-        })}
-
-        {/* Year Ticks across Minimap */}
-        {minimapTicks.map((tick) => (
-          <div
-            key={tick.year}
-            className="pointer-events-none absolute top-0 bottom-0 border-l border-white/10"
-            style={{ left: `${tick.pct}%` }}
-          >
-            <span className="ml-1 mt-0.5 block text-[10px] font-timeline-mono text-white/55">
-              {tick.label}
+    <footer className="navigator">
+      {!categoryBoard && (
+        <div className="linear-ruler">
+          {columns.map((c) => (
+            <span key={c.key} style={{ left: c.leftPct + '%' }}>
+              {c.label}
             </span>
-          </div>
-        ))}
-
-        {/* Story Dots on Minimap */}
-        {timeline.stories.map((story) => {
-          const pct = ((story.sortKey - startYear) / totalSpan) * 100;
-          if (pct < 0 || pct > 100) return null;
-          const color = catColorMap.get(story.categoryId) ?? timeline.look.primaryColor;
-          return (
-            <div
-              key={story.id}
-              title={story.title}
-              className="pointer-events-none absolute top-1/2 h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-sm"
-              style={{
-                left: `${pct}%`,
-                backgroundColor: color,
-              }}
-            />
-          );
-        })}
-
-        {/* Draggable Viewport Frame Window (iconic screenshot slider box!) */}
-        <div
-          data-testid="scrubber-thumb"
-          className="lenta-overview-window pointer-events-none absolute top-0.5 bottom-0.5"
-          style={{
-            left: `${thumbLeftPct}%`,
-            width: `${thumbWidthPct}%`,
-          }}
-        >
-          <div className="absolute top-1/2 left-1 h-4 w-0.5 -translate-y-1/2 rounded bg-white/70" />
-          <div className="absolute top-1/2 right-1 h-4 w-0.5 -translate-y-1/2 rounded bg-white/70" />
+          ))}
         </div>
+      )}
+      {settings.showZoomControls && (
+        <div className="zoom-controls">
+          <button
+            title="Уменьшить масштаб"
+            aria-label="Уменьшить масштаб"
+            disabled={look.zoom <= 1}
+            onClick={() => zoomBy(-5)}
+          >
+            <Minus />
+          </button>
+          <output title="Масштаб относительно всей ленты">{Math.round((100 * total * 1.05) / visibleSpan)}%</output>
+          <button
+            title="Увеличить масштаб"
+            aria-label="Увеличить масштаб"
+            disabled={look.zoom >= 100}
+            onClick={() => zoomBy(5)}
+          >
+            <Plus />
+          </button>
+          <i className="divider" />
+          <button aria-label="Вся шкала" title="Вместить всю ленту (0)" onClick={onFit}>
+            <Scan />
+          </button>
+        </div>
+      )}
+      {settings.showMinimap && (
+        <div
+          className="map-rail"
+          data-testid="bottom-scrubber"
+          role="slider"
+          tabIndex={0}
+          aria-label="Обзор ленты. Перетаскивайте границы для выбора периода"
+          aria-valuemin={startYear}
+          aria-valuemax={endYear}
+          aria-valuenow={Math.round(centerYear)}
+          title="Потяните за край, чтобы изменить масштаб. Перетащите рамку для перемещения."
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              e.preventDefault();
+              onCenterYearChange(
+                Math.max(
+                  startYear,
+                  Math.min(endYear, centerYear + (e.key === 'ArrowRight' ? 1 : -1) * visibleSpan * 0.1)
+                )
+              );
+            }
+          }}
+          onPointerDown={(e) => {
+            const side = (e.target as HTMLElement).dataset.side || '';
+            const year = yearAt(e);
+            drag.current = {
+              side,
+              offset: pct(year) >= left && pct(year) <= right ? year - centerYear : 0,
+              edge: startYear + (total * (side === 'left' ? right : left)) / 100,
+            };
+            e.currentTarget.setPointerCapture(e.pointerId);
+            if (!side) move(e);
+          }}
+          onPointerMove={move}
+          onPointerUp={() => (drag.current = null)}
+          onPointerCancel={() => (drag.current = null)}
+        >
+          {stories.map((s) => {
+            const idx = Math.max(
+              0,
+              timeline.categories.findIndex((c) => c.id === s.categoryId)
+            );
+            return (
+              <i
+                key={s.id}
+                style={{
+                  left: pct(s.sortKey) + '%',
+                  top: ((idx + 0.5) / levels) * 100 + '%',
+                  background: timeline.categories[idx]?.color ?? look.primaryColor,
+                }}
+              />
+            );
+          })}
+          <div
+            className="map-selection"
+            data-testid="scrubber-thumb"
+            style={{ left: left + '%', width: right - left + '%' }}
+          >
+            <span data-side="left" />
+            <span data-side="right" />
+          </div>
+        </div>
+      )}
+      <div className="jump-controls">
+        <button
+          aria-label="Предыдущее событие"
+          title="Предыдущее событие"
+          disabled={!stories.length}
+          onClick={() => onJump(-1)}
+        >
+          <ChevronLeft />
+        </button>
+        <button
+          aria-label="Следующее событие"
+          title="Следующее событие"
+          disabled={!stories.length}
+          onClick={() => onJump(1)}
+        >
+          <ChevronRight />
+        </button>
       </div>
-    </div>
+    </footer>
   );
-};
+}

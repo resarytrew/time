@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import type { Category, Period, TimelineData } from '../../types/timeline';
 import { formatTimelineDate } from '../../utils/dateUtils';
 import { DateFieldGroup } from './DateFieldGroup';
@@ -50,7 +50,7 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
         <p className="text-[11px] font-medium text-neutral-500 truncate">{timeline.title}</p>
         <h3 className="text-lg font-bold text-neutral-950">Категории</h3>
         <p className="mt-1 text-xs text-neutral-500 leading-relaxed">
-          Группируйте рассказы по цвету и отображайте их отдельными дорожками на шкале.
+          Цвет категории задаёт цвет дорожки. Стрелками можно менять порядок дорожек.
         </p>
       </div>
 
@@ -82,7 +82,7 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
       </form>
 
       <div className="space-y-2">
-        {timeline.categories.map((cat) => {
+        {timeline.categories.map((cat, index) => {
           const count = timeline.stories.filter((s) => s.categoryId === cat.id).length;
           return (
             <div
@@ -105,9 +105,17 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                   className="w-full rounded border border-transparent px-1.5 py-0.5 text-xs font-semibold text-neutral-900 hover:border-neutral-200 focus:border-blue-500 focus:outline-none"
                 />
                 <p className="px-1.5 text-[11px] text-neutral-400">
-                  Историй: {count}
+                  Событий — {count}
                 </p>
               </div>
+              {[-1,1].map(dir => <button key={dir} className="p-1.5 text-neutral-500 hover:bg-neutral-100 rounded disabled:opacity-25"
+                title={dir<0?'Поднять дорожку':'Опустить дорожку'}
+                aria-label={(dir<0?'Поднять дорожку ':'Опустить дорожку ')+cat.title}
+                disabled={!timeline.categories[index+dir]} onClick={()=>{
+                  const next = [...timeline.categories];
+                  [next[index],next[index+dir]] = [next[index+dir],next[index]];
+                  onChangeCategories(next);
+                }}>{dir<0?<ArrowUp size={15}/>:<ArrowDown size={15}/>}</button>)}
               <button
                 type="button"
                 onClick={() => removeCategory(cat.id)}
@@ -173,7 +181,7 @@ export const PeriodsTab: React.FC<PeriodsTabProps> = ({ timeline, onChangePeriod
       </div>
 
       <p className="text-xs text-neutral-500 leading-relaxed">
-        Отмечайте важные исторические эпохи на полотне и на нижнем ползунке.
+        Нажмите на период над шкалой, чтобы приблизить его.
       </p>
 
       <div className="space-y-2.5">

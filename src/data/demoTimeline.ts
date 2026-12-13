@@ -1,4 +1,4 @@
-import type { TimelineData } from '../types/timeline';
+import type { Story, TimelineData } from '../types/timeline';
 import { dateToDecimalYear } from '../utils/dateUtils';
 
 export interface GalleryPreset {
@@ -41,6 +41,7 @@ export const BUILT_IN_GALLERY: GalleryPreset[] = [
 ];
 
 export const THEME_PRESETS = [
+  { id: 'studio', name: 'Ночная синь', backgroundColor: '#0b101c', primaryColor: '#469bff' },
   {
     id: 'amethyst',
     name: 'Аметист (классика)',
@@ -82,9 +83,8 @@ export const FAQ_ITEMS = [
   },
   {
     id: 'first-story',
-    question: 'Как написать свой первый рассказ (историю)?',
-    answer:
-      '1. Откройте раздел «Истории» на тёмной боковой панели редактора справа.\n2. Нажмите «Добавить историю». Укажите заголовок и дату события — достаточно знать только год, либо введите/вставьте целую дату в поле «День» (например, 14 Oct 1066, 14/10/1066 или 12 апреля 1961).\n3. Нажмите «Добавить на временную шкалу» — история сразу появится на шкале.\n4. Дополните карточку введением, подробным текстом, изображениями, видео или звуком, категорией, тегами и веб-ссылкой.\n5. Нажмите «Сохранить» внизу панели.',
+    question: 'Как создать ленту и добавить события?',
+    answer: 'Нажмите на название проекта и выберите «Мои ленты». Задайте название и диапазон лет. Для событий до нашей эры укажите отрицательные годы.\n\nНажмите «+ Событие» или клавишу N. Двойной щелчок по дорожке сразу подставит категорию и год. Если даты уже в таблице, выберите «Вставить список» и скопируйте два столбца — дату и название.\n\nПосле добавления можно заполнить описание, прикрепить медиа и указать источник. Сохраните изменения в верхней панели или сочетанием Ctrl + S.',
   },
   {
     id: 'date-format',
@@ -94,9 +94,13 @@ export const FAQ_ITEMS = [
   },
   {
     id: 'edit-stories',
-    question: 'Как редактировать и искать свои рассказы?',
-    answer:
-      'Выберите «Истории» на боковой панели и нажмите на нужную историю в списке. Для быстрого поиска введите часть названия или год в поле «Найти историю». Также можно открыть историю прямо со шкалы, нажав «Редактировать историю» на карточке. Стрелки вверху панели переключают на предыдущую или следующую историю, а кнопка «Все истории» возвращает к списку. С клавиатуры список открывается клавишей Tab, перемещение — стрелками Вверх/Вниз, открытие — Enter.',
+    question: 'Как найти и переместить событие?',
+    answer: 'Нажмите лупу или клавишу / и введите год, название или тег. Карандаш на карточке открывает редактор. На компьютере перетаскивание карточки меняет год и дорожку. Для точного ввода даты откройте редактор.\n\nМеню «…» содержит массовое редактирование. В нём можно выбрать несколько событий, заменить текст или перенести их в другую категорию.',
+  },
+  {
+    id: 'navigation',
+    question: 'Как приблизить период или показать всю ленту?',
+    answer: 'Нажмите на название периода над шкалой или потяните за край синей рамки внизу. Для перемещения вдоль шкалы тяните за середину рамки. Вся лента помещается на экран по кнопке с четырьмя уголками рядом с масштабом. Масштаб при открытии задаётся в оформлении.',
   },
   {
     id: 'add-media',
@@ -108,9 +112,19 @@ export const FAQ_ITEMS = [
     id: 'save-and-group',
     question: 'Как работает сохранение и групповое редактирование?',
     answer:
-      'Все правки отображаются на временной шкале мгновенно в реальном времени, но фиксируются только после нажатия «Сохранить» внизу панели. Кнопка «Отмена» откатывает несохранённые правки к последней сохранённой версии. Для совместной работы класса или команды включите «Групповое редактирование» в разделе «Доступ», задайте секретный код приглашения и передайте ссылку участникам.',
+      'Правки видны сразу. Чтобы сохранить их в браузере, нажмите «Сохранить» вверху. После входа через Google можно сохранять ленты в облаке. Совместная работа настраивается в разделе «Экспорт и доступ».',
   },
 ];
+
+function mission(id: string, category: string, year: number, month: number, day: number, title: string, intro: string, link: string): Story {
+  const startDate = { year, month, day, era: 'AD' as const };
+  return {
+    id: 'st_' + id, timelineId: 'demo_space_history', authorId: 'demo',
+    categoryId: 'cat_' + category, title, intro, body: '', link, tags: [],
+    startDate, endDate: null, sortKey: dateToDecimalYear(startDate),
+    media: [{ id: 'img_' + id, type: 'image', index: 1, url: '/space/' + id + '.webp', caption: title, credit: 'Лента · ИИ-иллюстрация' }],
+  };
+}
 
 export function createDemoTimeline(): TimelineData {
   const tlId = 'demo_space_history';
@@ -124,7 +138,7 @@ export function createDemoTimeline(): TimelineData {
     about:
       'Эта демонстрационная шкала показывает возможности конструктора «Лента»: перемещайтесь по десятилетиям с помощью нижнего ползунка, переключайтесь в объёмный 3D-вид, фильтруйте события по категориям и открывайте карточки с фотографиями и видео.\n\nПопробуйте отредактировать любую историю справа или добавьте собственное событие. Подробнее об истории космонавтики можно прочитать на [портале Роскосмоса](https://www.roscosmos.ru) или [в архиве NASA](https://www.nasa.gov).',
     introImage: '/src/assets/images/space_intro_banner_1797132490315.jpg',
-    opensAt: 'first',
+    opensAt: 'start',
     startYear: 1955,
     endYear: 2028,
     privacy: 'public',
@@ -133,9 +147,9 @@ export function createDemoTimeline(): TimelineData {
     look: {
       viewMode: '2d',
       layout: 'categories',
-      backgroundColor: '#563e73',
+      backgroundColor: '#0b101c',
       backgroundImage: '',
-      primaryColor: '#a478db',
+      primaryColor: '#469bff',
       spacing: 'normal',
       zoom: 1,
       panel3dAngle: 56,
@@ -152,15 +166,15 @@ export function createDemoTimeline(): TimelineData {
       classicEditor: false,
     },
     categories: [
-      { id: 'cat_milestones', title: 'Первые шаги', color: '#a478db', description: 'Исторические прорывы на орбите' },
-      { id: 'cat_manned', title: 'Пилотируемые полёты', color: '#4f9cf9', description: 'Полёты человека в космос и выходы в открытый космос' },
-      { id: 'cat_moon', title: 'Луна и планеты', color: '#e59a45', description: 'Исследование спутника Земли и других планет' },
-      { id: 'cat_stations', title: 'Орбитальные станции', color: '#3bc2a3', description: 'Долговременные научные комплексы' },
+      { id: 'cat_milestones', title: 'Спутники и телескопы', color: '#57afff', description: 'Аппараты для наблюдений из космоса' },
+      { id: 'cat_manned', title: 'Пилотируемые полёты', color: '#b294ff', description: 'Полёты человека в космос и выходы в открытый космос' },
+      { id: 'cat_moon', title: 'Луна и планеты', color: '#ffb458', description: 'Исследование спутника Земли и других планет' },
+      { id: 'cat_stations', title: 'Орбитальные станции', color: '#37d5b0', description: 'Долговременные научные комплексы' },
     ],
     periods: [
       {
         id: 'per_dawn',
-        title: 'Заря космической эры',
+        title: 'Первые запуски',
         startDate: { year: 1957, month: 1, day: 1, era: 'AD' },
         endDate: { year: 1966, month: 12, day: 31, era: 'AD' },
         color: '#a478db',
@@ -184,6 +198,13 @@ export function createDemoTimeline(): TimelineData {
       },
     ],
     stories: [
+      mission('hubble', 'milestones', 1990, 4, 24, 'Телескоп «Хаббл»', 'Шаттл «Дискавери» стартовал с телескопом «Хаббл» на борту. Обсерватория позволила изучать далёкие галактики без помех земной атмосферы.', 'https://www.nasa.gov/mission/sts-31/'),
+      mission('columbia', 'manned', 1981, 4, 12, 'Старт «Колумбии»', 'Джон Янг и Роберт Криппен отправились в первый испытательный полёт программы Space Shuttle.', 'https://www.nasa.gov/mission/sts-1/'),
+      mission('dragon', 'manned', 2020, 5, 30, 'Экипаж Crew Dragon', 'Корабль Crew Dragon впервые отправился к МКС с людьми на борту. Испытательный полёт получил название Demo-2.', 'https://www.nasa.gov/news-release/nasa-astronauts-launch-from-america-in-historic-test-flight-of-spacex-crew-dragon/'),
+      mission('voyager', 'moon', 1977, 9, 5, 'Запуск «Вояджера-1»', 'Межпланетная станция отправилась исследовать Юпитер и Сатурн, а затем продолжила путь к границам Солнечной системы.', 'https://www.jpl.nasa.gov/missions/voyager-1/'),
+      mission('curiosity', 'moon', 2012, 8, 6, 'Curiosity на Марсе', 'Марсоход совершил посадку в кратере Гейла. Дата указана по всемирному времени.', 'https://science.nasa.gov/resource/curiosity-has-landed/'),
+      mission('salyut', 'stations', 1971, 4, 19, 'Станция «Салют-1»', 'СССР вывел на орбиту первую в мире космическую станцию. На ней экипаж мог жить и работать в течение нескольких недель.', 'https://www.nasa.gov/missions/station/50-years-ago-launch-of-salyut-the-worlds-first-space-station/'),
+      mission('tiangong', 'stations', 2021, 4, 29, 'Станция «Тяньгун»', 'С запуска базового модуля «Тяньхэ» началась сборка китайской модульной станции на орбите.', 'https://english.www.gov.cn/premier/photos/202104/29/content_WS608ac8e8c6d0df57f98d8d51.html'),
       {
         id: 'st_sputnik',
         timelineId: tlId,
@@ -212,14 +233,14 @@ export function createDemoTimeline(): TimelineData {
         id: 'st_gagarin',
         timelineId: tlId,
         authorId: 'demo',
-        title: 'Первый полёт человека в космос',
+        title: 'Полёт Юрия Гагарина',
         intro: 'Юрий Гагарин на корабле «Восток-1» совершил первый орбитальный виток вокруг Земли продолжительностью 108 минут.',
         body: 'Утром 12 апреля 1961 года в 09:07 по московскому времени корабль «Восток-1» стартовал с площадки №1 космодрома Байконур. Знаменитое «Поехали!» стало символом новой эпохи.\n\nПолёт доказал, что человек способен сохранять работоспособность в невесомости и безопасно возвращаться на Землю. Подробнее об экспедиции см. в [историческом очерке](https://ru.wikipedia.org/wiki/Восток-1).',
         startDate: { year: 1961, month: 4, day: 12, era: 'AD', hour: 9, minute: 7 },
         endDate: null,
         sortKey: dateToDecimalYear({ year: 1961, month: 4, day: 12, era: 'AD', hour: 9, minute: 7 }),
         categoryId: 'cat_manned',
-        groupName: 'Первые пилотируемые миссии',
+        groupName: 'Первые полёты',
         tags: ['гагарин', 'восток-1', 'пилотируемый'],
         link: 'https://ru.wikipedia.org/wiki/Восток-1',
         media: [
@@ -245,14 +266,14 @@ export function createDemoTimeline(): TimelineData {
         id: 'st_leonov',
         timelineId: tlId,
         authorId: 'demo',
-        title: 'Первый выход в открытый космос',
+        title: 'Выход в открытый космос',
         intro: 'Алексей Леонов покинул борт корабля «Восход-2» в скафандре «Беркут» и провёл 12 минут в открытом пространстве.',
         body: '18 марта 1965 года во время полёта корабля «Восход-2» (командир Павел Беляев) Алексей Леонов через надувную шлюзовую камеру «Волга» вышел в открытый космос на страховочном фале длиной 5,35 метра.\n\nНесмотря на внештатное раздувание скафандра, космонавт проявил хладнокровие, сбросил давление и благополучно вернулся в шлюз.',
         startDate: { year: 1965, month: 3, day: 18, era: 'AD' },
         endDate: null,
         sortKey: dateToDecimalYear({ year: 1965, month: 3, day: 18, era: 'AD' }),
         categoryId: 'cat_manned',
-        groupName: 'Первые пилотируемые миссии',
+        groupName: 'Первые полёты',
         tags: ['леонов', 'восход-2', 'открытый космос'],
         link: 'https://ru.wikipedia.org/wiki/Восход-2',
         media: [
@@ -270,7 +291,7 @@ export function createDemoTimeline(): TimelineData {
         id: 'st_apollo11',
         timelineId: tlId,
         authorId: 'demo',
-        title: 'Высадка человека на Луну',
+        title: 'Высадка на Луну',
         intro: 'Лунный модуль «Орёл» миссии «Аполлон-11» совершил мягкую посадку в Море Спокойствия.',
         body: '20 июля 1969 года Нил Армстронг и Базз Олдрин посадили лунный модуль на поверхность спутника Земли, пока Майкл Коллинз ожидал их на окололунной орбите.\n\nАстронавты собрали 21,5 кг лунного грунта, установили научные сейсмометры и лазерный отражатель, который используется учёными по сей день.',
         startDate: { year: 1969, month: 7, day: 20, era: 'AD' },
@@ -294,7 +315,7 @@ export function createDemoTimeline(): TimelineData {
         id: 'st_mir',
         timelineId: tlId,
         authorId: 'demo',
-        title: 'Орбитальная станция «Мир»',
+        title: 'Станция «Мир»',
         intro: 'На орбиту выведен базовый блок первой в мире многомодульной научно-исследовательской станции.',
         body: 'Станция «Мир» проработала на орбите 15 лет — втрое дольше расчётного срока. На её борту побывали 104 космонавта и астронавта из 12 стран, было проведено более 23 000 научных экспериментов.\n\nОпыт сборки и эксплуатации «Мира» лёг в основу проекта Международной космической станции.',
         startDate: { year: 1986, month: 2, day: 20, era: 'AD' },
@@ -307,9 +328,9 @@ export function createDemoTimeline(): TimelineData {
           {
             id: 'm_mir_1',
             type: 'image',
-            url: '/src/assets/images/space_intro_banner_1797132490315.jpg',
-            caption: 'Вид на рассветный горизонт Земли с низкой околоземной орбиты',
-            credit: 'Редакция Ленты',
+            url: '/space/mir.webp',
+            caption: 'Орбитальная станция «Мир»',
+            credit: 'Лента · ИИ-иллюстрация',
             index: 1,
           },
         ],
@@ -318,7 +339,7 @@ export function createDemoTimeline(): TimelineData {
         id: 'st_iss',
         timelineId: tlId,
         authorId: 'demo',
-        title: 'Начало строительства МКС',
+        title: 'Первый модуль МКС',
         intro: 'Запуск функционально-грузового блока «Заря» положил начало сборке Международной космической станции.',
         body: '20 ноября 1998 года на орбиту был выведен первый модуль МКС. С ноября 2000 года станция стала постоянно обитаемой — на её борту непрерывно работают международные экипажи.\n\nМКС является самым масштабным научно-техническим проектом в истории международного сотрудничества в космосе.',
         startDate: { year: 1998, month: 11, day: 20, era: 'AD' },
@@ -348,16 +369,16 @@ export function createDemoTimeline(): TimelineData {
         startDate: { year: 2021, month: 12, day: 25, era: 'AD' },
         endDate: null,
         sortKey: dateToDecimalYear({ year: 2021, month: 12, day: 25, era: 'AD' }),
-        categoryId: 'cat_moon',
+        categoryId: 'cat_milestones',
         tags: ['телескоп', 'астрономия', 'дальняя орбита'],
         link: 'https://ru.wikipedia.org/wiki/Джеймс_Уэбб_(телескоп)',
         media: [
           {
             id: 'm_jwst_1',
             type: 'image',
-            url: '/src/assets/images/space_intro_banner_1797132490315.jpg',
-            caption: 'Глубокий космос и земная атмосфера',
-            credit: 'Редакция Ленты',
+            url: '/space/webb.webp',
+            caption: 'Телескоп «Джеймс Уэбб»',
+            credit: 'Лента · ИИ-иллюстрация',
             index: 1,
           },
         ],
@@ -374,22 +395,22 @@ export function createBlankTimeline(ownerId: string, ownerName: string, title = 
     ownerId,
     ownerName,
     title,
-    intro: 'Краткое описание вашей новой временной шкалы.',
+    intro: '',
     about: '',
     introImage: '',
-    opensAt: 'first',
+    opensAt: 'start',
     startYear: nowYear - 10,
     endYear: nowYear + 2,
     privacy: 'private',
     groupEditEnabled: false,
     look: {
       viewMode: '2d',
-      layout: 'standard',
-      backgroundColor: '#563e73',
+      layout: 'categories',
+      backgroundColor: '#0b101c',
       backgroundImage: '',
-      primaryColor: '#a478db',
+      primaryColor: '#469bff',
       spacing: 'normal',
-      zoom: 30,
+      zoom: 1,
       panel3dAngle: 56,
       panel3dDepth: 1,
     },
@@ -404,34 +425,9 @@ export function createBlankTimeline(ownerId: string, ownerName: string, title = 
       classicEditor: false,
     },
     categories: [
-      { id: 'cat_general', title: 'Главные события', color: '#a478db', description: '' },
+      { id: 'cat_general', title: 'Главные события', color: '#57afff', description: '' },
     ],
-    periods: [
-      {
-        id: 'per_1',
-        title: 'Основной период',
-        startDate: { year: nowYear - 5, month: 1, day: 1, era: 'AD' },
-        endDate: { year: nowYear, month: 12, day: 31, era: 'AD' },
-        color: '#a478db',
-        description: '',
-      },
-    ],
-    stories: [
-      {
-        id: `st_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        timelineId: id,
-        authorId: ownerId,
-        title: 'Первая история',
-        intro: 'Нажмите «Редактировать историю», чтобы изменить дату, текст и добавить фотографии или видео.',
-        body: '',
-        startDate: { year: nowYear, month: 1, day: 1, era: 'AD' },
-        endDate: null,
-        sortKey: dateToDecimalYear({ year: nowYear, month: 1, day: 1, era: 'AD' }),
-        categoryId: 'cat_general',
-        tags: [],
-        link: '',
-        media: [],
-      },
-    ],
+    periods: [],
+    stories: [],
   };
 }

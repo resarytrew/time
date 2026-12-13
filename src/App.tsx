@@ -1,11 +1,10 @@
 import { replaceStoryText } from './utils/storyText';
 import { applyStoryTags } from './utils/storyTags';
 import { groupCategoryStories, normalizeStoryGroup } from './utils/storyGroups';
-import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
-import { Check, Download, Layers, Menu, Pencil, Play, Plus, Redo2, Undo2 } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { Check, ChevronDown, Download, FileText, FolderOpen, Info, CircleHelp, Pencil, Play, Redo2, Undo2, Settings, UserRound, LogOut, LogIn, CheckCheck } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AboutModal } from './components/AboutModal';
-import { EditorPanel } from './components/editor/EditorPanel';
 import {
   HelpFaqModal,
   MyTimelinesModal,
@@ -43,11 +42,13 @@ import type {
   TimelineSettings,
 } from './types/timeline';
 import { editHistory } from './utils/editHistory';
-import { dateToDecimalYear } from './utils/dateUtils';
+import { dateToDecimalYear, validDate } from './utils/dateUtils';
+
+const EditorPanel = lazy(() => import('./components/editor/EditorPanel').then(module => ({default:module.EditorPanel})));
 
 function computeInitialCenterYear(tl: TimelineData): number {
   const sorted = [...tl.stories].sort((a, b) => a.sortKey - b.sortKey);
-  if (tl.isDemo && tl.look.layout === 'categories') return (tl.startYear + tl.endYear) / 2;
+  if (tl.look.zoom === 1) return (tl.startYear + tl.endYear) / 2;
   if (tl.opensAt === 'first' && sorted.length > 0) {
     return sorted[0].sortKey + Math.min(5.2, (tl.endYear - tl.startYear) * 0.085);
   }
@@ -57,7 +58,7 @@ function computeInitialCenterYear(tl: TimelineData): number {
   if (tl.opensAt === 'today') {
     return new Date().getFullYear();
   }
-  return tl.startYear + (tl.endYear - tl.startYear) * 0.2;
+  return tl.startYear;
 }
 
 function syncTimelineUrl(timelineId: string | null) {
@@ -105,6 +106,12 @@ function sanitizeImportedTimeline(
   const categoriesRaw = Array.isArray(raw.categories) ? raw.categories : base.categories;
   const periodsRaw = Array.isArray(raw.periods) ? raw.periods : base.periods;
 
+  if (raw.stories.length > 500 || categoriesRaw.length > 20 || periodsRaw.length > 30) return null;
+  if ([...raw.stories,...periodsRaw].some(item => !item?.startDate || !validDate(item.startDate) ||
+    (item.endDate && !validDate(item.endDate)))) return null;
+  if (raw.look && (raw.look.zoom != null && !isFiniteNumber(raw.look.zoom) ||
+      raw.look.panel3dDepth != null && !isFiniteNumber(raw.look.panel3dDepth))) return null;
+
   const categories: Category[] = categoriesRaw
     .filter((c): c is Category => Boolean(c && typeof c === 'object'))
     .slice(0, 20)
@@ -116,7 +123,7 @@ function sanitizeImportedTimeline(
     }));
 
   const safeCategoryIds = new Set(categories.map((c) => c.id));
-  const fallbackCategoryId = categories[0]?.id || '';
+
 
   const periods: Period[] = periodsRaw
     .filter((p): p is Period => Boolean(p && typeof p === 'object'))
@@ -148,7 +155,7 @@ function sanitizeImportedTimeline(
         ? ss.startDate
         : { year: new Date().getFullYear(), month: 1, day: 1, era: 'AD' as const };
       const endDate = ss.endDate && typeof ss.endDate === 'object' ? ss.endDate : null;
-      const sortKey = isFiniteNumber(ss.sortKey) ? ss.sortKey : dateToDecimalYear(startDate);
+      const sortKey = dateToDecimalYear(startDate);
       const media = Array.isArray(ss.media)
         ? ss.media.slice(0, 12).map((m: any, mIdx: number) => ({
             id: clampStr(m?.id, 128) || `m_${idx + 1}_${mIdx + 1}`,
@@ -169,7 +176,7 @@ function sanitizeImportedTimeline(
         startDate,
         endDate,
         sortKey,
-        categoryId: safeCategoryIds.has(ss.categoryId) ? ss.categoryId : fallbackCategoryId,
+        categoryId: safeCategoryIds.has(ss.categoryId) ? ss.categoryId : '',
         ...(safeCategoryIds.has(ss.categoryId) && normalizeStoryGroup(ss.groupName) ? { groupName: normalizeStoryGroup(ss.groupName) } : {}),
         tags: Array.isArray(ss.tags) ? ss.tags.slice(0, 15).map((t) => clampStr(t, 40)).filter(Boolean) : [],
         link: clampStr(ss.link, 1000),
@@ -202,7 +209,7 @@ function sanitizeImportedTimeline(
     groupEditEnabled: Boolean(raw.groupEditEnabled),
     look: { ...base.look, ...current.look, ...lookRaw },
     settings: { ...base.settings, ...current.settings, ...settingsRaw },
-    categories: categories.length > 0 ? categories : base.categories,
+    categories,
     periods,
     stories,
   };
@@ -256,11 +263,13 @@ export default function App() {
     return hasDemo ? locals : [createDemoTimeline(), ...locals];
   });
 
+  const [panelSession, setPanelSession] = useState(0);
   const [editorOpen, setEditorOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [viewerMode, setViewerMode] = useState<TimelineLook['viewMode'] | null>(null);
+  const [viewZoom, setViewZoom] = useState<number | null>(null);
   const [previewMode, setPreviewMode] = useState(false);
-  const [createRequest, setCreateRequest] = useState<{ year: number } | null>(null);
+  const [createRequest, setCreateRequest] = useState<{ year: number; categoryId?: string; span?:number } | null>(null);
   const [activeTab, setActiveTab] = useState<EditorTab>('stories');
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [modalStoryId, setModalStoryId] = useState<string | null>(null);
@@ -439,6 +448,22 @@ export default function App() {
   };
 
   const handleSave = async (): Promise<TimelineData | null> => {
+    if (isSaving || !canEdit) return null;
+    if (!draftTimeline.title.trim() || draftTimeline.endYear <= draftTimeline.startYear) {
+      showToast('Укажите название ленты и год окончания позже начала.');
+      return null;
+    }
+    const invalid = draftTimeline.stories.find(s => !s.title.trim() || !validDate(s.startDate) || (s.endDate && (!validDate(s.endDate) || dateToDecimalYear(s.endDate) < s.sortKey)));
+    if (invalid) {
+      showToast('Проверьте название и порядок дат события «' + (invalid.title || 'Без названия') + '».');
+      openPanel('stories', invalid);
+      return null;
+    }
+    if (draftTimeline.periods.some(p => !validDate(p.startDate) || !validDate(p.endDate) || dateToDecimalYear(p.endDate) < dateToDecimalYear(p.startDate))) {
+      showToast('Проверьте даты периодов. Конец должен быть после начала.');
+      openPanel('periods');
+      return null;
+    }
     setIsSaving(true);
     try {
       if (user) {
@@ -496,7 +521,6 @@ export default function App() {
         // Guest mode: persist cleanly to localStorage
         saveLocalTimeline(draftTimeline);
         setSavedTimeline(draftTimeline);
-        setDraftTimeline(draftTimeline);
         setLastSyncedAtMs(null);
         setSaveStatusText('Сохранено локально');
         showToast('Изменения сохранены в этом браузере');
@@ -520,7 +544,7 @@ export default function App() {
   };
 
   const handleUndo = () => {
-    setDraftTimeline(savedTimeline);
+    setDraftTimeline(() => savedTimeline);
     setSaveStatusText(isLocalOnlyTimeline(savedTimeline) ? 'Сохранено локально' : 'Сохранено');
     showToast('Несохранённые изменения отменены');
   };
@@ -597,11 +621,12 @@ export default function App() {
     });
   };
 
-  const handleCreateTimeline = (title: string) => {
+  const handleCreateTimeline = (title: string, startYear:number, endYear:number) => {
     runWithUnsavedGuard(async () => {
       const ownerId = user?.uid || 'guest';
       const ownerName = user?.displayName || user?.email?.split('@')[0] || 'Гость';
-      const created = createBlankTimeline(ownerId, ownerName, title);
+      const created = { ...createBlankTimeline(ownerId, ownerName, title), startYear, endYear };
+      if (!user) saveLocalTimeline(created);
       setSavedTimeline(created);
       setDraftTimeline(created);
       setCenterYear(computeInitialCenterYear(created));
@@ -612,7 +637,6 @@ export default function App() {
       setEditors([]);
 
       if (!user) {
-        saveLocalTimeline(created);
         setLastSyncedAtMs(null);
         setUserTimelines((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
         setSaveStatusText('Сохранено локально');
@@ -745,20 +769,28 @@ export default function App() {
   };
 
   // --- Draft mutations (all update live immediately!) ---
-  const handleAddStory = (story: Story) => {
+  const handleAddStory = (input: Story | Story[]) => {
     if (!canEdit) return;
-    setDraftTimeline((prev) => ({
+    const batch = Array.isArray(input) ? input : [input];
+    setDraftTimeline(prev => ({
       ...prev,
-      startYear: Math.min(prev.startYear, Math.floor(story.sortKey) - 2),
-      endYear: Math.max(prev.endYear, Math.ceil(story.sortKey) + 2),
-      stories: [...prev.stories, story],
+      startYear: Math.min(prev.startYear, ...batch.map(story => Math.floor(story.sortKey))),
+      endYear: Math.max(prev.endYear, ...batch.map(story => Math.ceil(story.sortKey))),
+      stories: [...prev.stories, ...batch],
     }));
+    if (Array.isArray(input)) {
+      setViewZoom(1);
+      closeEditor();
+      showToast('Добавлено событий — ' + batch.length);
+    }
   };
 
   const handleUpdateStory = (updated: Story) => {
     if (!canEdit) return;
     setDraftTimeline((prev) => ({
       ...prev,
+      startYear: Math.min(prev.startYear, Math.floor(updated.sortKey)),
+      endYear: Math.max(prev.endYear, Math.ceil(updated.endDate ? Math.max(updated.sortKey, dateToDecimalYear(updated.endDate)) : updated.sortKey)),
       stories: prev.stories.map((s) => (s.id === updated.id ? updated : s)),
     }));
   };
@@ -777,6 +809,7 @@ export default function App() {
   };
 
   const handleUpdateLook = (patch: Partial<TimelineLook>) => {
+    if (patch.zoom !== undefined) setViewZoom(null);
     if (!canEditTimelineMeta) return;
     setDraftTimeline((prev) => ({
       ...prev,
@@ -799,7 +832,9 @@ export default function App() {
 
   const handleChangeCategories = (categories: Category[]) => {
     if (!canEdit) return;
-    setDraftTimeline((prev) => ({ ...prev, categories }));
+    const ids = new Set(categories.map(c => c.id));
+    setDraftTimeline(prev => ({ ...prev, categories, stories:prev.stories.map(s =>
+      s.categoryId && !ids.has(s.categoryId) ? { ...s, categoryId:'', groupName:'' } : s) }));
   };
 
   const handleChangePeriods = (periods: Period[]) => {
@@ -817,11 +852,12 @@ export default function App() {
       showToast('Файл не соответствует формату Ленты JSON.');
       return;
     }
+    setViewZoom(null);
     setDraftTimeline(() => sanitized);
     setCenterYear(computeInitialCenterYear(sanitized));
     setSelectedStoryId(null);
     setModalStoryId(null);
-    showToast('Данные шкалы импортированы. Нажмите «Сохранить» для фиксации.');
+    showToast('Лента импортирована. Для отмены нажмите Ctrl + Z.');
   };
 
   const changeHistory = useCallback((type: 'undo' | 'redo') => {
@@ -830,11 +866,11 @@ export default function App() {
   }, [canEdit, isSaving]);
 
   useEffect(() => {
-    if (!canEdit || isSaving) return;
+    if (!canEdit || isSaving || previewMode) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
-      const key = event.key.toLowerCase();
+      const key = event.code.slice(3).toLowerCase();
       const type = key === 'y' || (key === 'z' && event.shiftKey) ? 'redo' : key === 'z' ? 'undo' : null;
       if (!type) return;
       event.preventDefault();
@@ -842,12 +878,12 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canEdit, isSaving, changeHistory]);
+  }, [canEdit, isSaving, changeHistory, previewMode]);
 
   useEffect(() => {
-    if (!canEdit) return;
+    if (!canEdit || previewMode) return;
     const onSaveKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.code !== 'KeyS') return;
       event.preventDefault();
       if (!event.repeat && isDirty && !isSaving) void handleSave();
     };
@@ -865,110 +901,131 @@ export default function App() {
     : -1;
   const modalStory = modalStoryIdx >= 0 ? sortedStories[modalStoryIdx] : null;
 
+  const editing = canEdit && !previewMode;
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setSelectedStoryId(null);
+    setCreateRequest(null);
+  };
+  const openPanel = (tab: EditorTab, story?: Story) => {
+    setProjectMenuOpen(false);
+    setPanelSession(n=>n+1);
+    setSelectedStoryId(story?.id ?? null);
+    setActiveTab(tab);
+    setEditorOpen(true);
+  };
+  const createAt = (year: number, categoryId?: string, span?:number) => {
+    openPanel('stories');
+    setCreateRequest({ year, categoryId, span });
+  };
+  useEffect(() => {
+    closeEditor();
+    setViewerMode(null);
+    setViewZoom(null);
+  }, [draftTimeline.id]);
+
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('.project-switch')) setProjectMenuOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector('[role="dialog"]') || modalStory || showAbout || timelinesModalMode || showHelp || pendingAction) return;
+      if (event.key === 'Escape') {
+        if (projectMenuOpen) setProjectMenuOpen(false);
+        else if (editorOpen) closeEditor();
+        else if (previewMode) {setViewerMode(null);setPreviewMode(false);}
+      }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.code === 'KeyN' && editing && !editorOpen && !(event.target as Element).closest('input,select,textarea,[contenteditable]')) {
+        event.preventDefault();
+        createAt(centerYear);
+      }
+    };
+    window.addEventListener('pointerdown', outside);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('keydown', key);
+    };
+  });
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0e0c14]">
+    <div className="lenta-app flex h-dvh w-full flex-col overflow-hidden">
       <header className="no-print lenta-header">
-        <div className="lenta-brand">
-          <button type="button" className="lenta-icon-button" aria-label="Меню проекта" aria-expanded={projectMenuOpen} onClick={() => { setProjectMenuOpen(!projectMenuOpen); setCreateMenuOpen(false); }}><Menu size={19} /></button>
-          <span className="lenta-wordmark"><Layers size={24} /> ЛЕНТА</span>
-          <span className="lenta-header-divider" aria-hidden="true" />
-          <span className="lenta-project-title">{draftTimeline.title}</span>
+        <div className="project-switch">
+          <button className="project-trigger" aria-label="Меню проекта" aria-expanded={projectMenuOpen} onClick={() => setProjectMenuOpen(!projectMenuOpen)}>
+            <img src="/lenta.svg" alt=""/><b>Лента</b><i className="divider" />
+            <span>{draftTimeline.title}</span><ChevronDown size={16}/>
+          </button>
+          {projectMenuOpen && <div className="pop-menu project-menu" role="group" aria-label="Меню проекта" onClick={() => setProjectMenuOpen(false)}>
+            {!isEmbedMode && <button onClick={() => setTimelinesModalMode('timelines')}><FolderOpen/>Мои ленты</button>}
+            {editing && isOwner && <button onClick={() => openPanel('details')}><FileText/>Название и даты</button>}
+            {editing && isOwner && <button onClick={() => openPanel('settings')}><Settings/>Настройки ленты</button>}
+            {editing && isDirty && <button onClick={handleUndo}><Undo2/>Сбросить все правки</button>}
+            <hr/>
+            <button onClick={() => setShowAbout(true)}><Info/>О ленте</button>
+            <button onClick={() => setShowHelp(true)}><CircleHelp/>Справка</button>
+            {!isEmbedMode && <><hr/><button onClick={() => user ? setTimelinesModalMode('account') : void handleSignIn()}>{user ? <UserRound/> : <LogIn/>}{user ? 'Мой аккаунт' : 'Войти через Google'}</button>
+            {user && <button onClick={() => runWithUnsavedGuard(handleSignOut)}><LogOut/>Выйти</button>}</>}
+          </div>}
         </div>
-        {projectMenuOpen && <div className="lenta-project-menu" role="group" aria-label="Меню проекта">
-          <button type="button" onClick={() => { setProjectMenuOpen(false); setTimelinesModalMode('timelines'); }}>Мои ленты</button>
-          <button type="button" onClick={() => { setProjectMenuOpen(false); setShowAbout(true); }}>О шкале</button>
-          <button type="button" onClick={() => { setProjectMenuOpen(false); setShowHelp(true); }}>Справка</button>
-          <button type="button" onClick={() => { setProjectMenuOpen(false); if (user) setTimelinesModalMode('account'); else void handleSignIn(); }}>{user ? 'Мой аккаунт' : 'Войти через Google'}</button>
-          {user && <button type="button" onClick={() => { setProjectMenuOpen(false); void handleSignOut(); }}>Выйти</button>}
-        </div>}
-        {canEdit && <div className="studio-actions" aria-label="Команды редактора">
-          {!previewMode && <>
-            <button type="button" title="Отменить (Ctrl/⌘+Z)" aria-label="Отменить правку" disabled={isSaving || !history.past.length} onClick={() => changeHistory('undo')}><Undo2 size={17} /></button>
-            <button type="button" title="Повторить (Ctrl/⌘+Shift+Z)" aria-label="Повторить правку" disabled={isSaving || !history.future.length} onClick={() => changeHistory('redo')}><Redo2 size={17} /></button>
+        {canEdit && <div className="studio-actions">
+          {editing && <>
+            <button title="Отменить (Ctrl+Z)" aria-label="Отменить правку" disabled={isSaving || !history.past.length} onClick={() => changeHistory('undo')}><Undo2/></button>
+            <button title="Повторить (Ctrl+Shift+Z)" aria-label="Повторить правку" disabled={isSaving || !history.future.length} onClick={() => changeHistory('redo')}><Redo2/></button>
+            <i className="divider"/>
+            <button aria-label={isDirty ? 'Сохранить' : user && isLocalOnlyTimeline(draftTimeline) ? 'В облако' : 'Сохранено'} className={isDirty ? 'save-action' : 'save-state'} title={isDirty ? 'Сохранить (Ctrl+S)' : saveStatusText} disabled={(!isDirty && !(user && isLocalOnlyTimeline(draftTimeline))) || isSaving} onClick={() => void handleSave()}>
+              {isDirty ? <Check/> : <CheckCheck/>}<span>{isSaving ? 'Сохраняем…' : isDirty ? 'Сохранить' : user && isLocalOnlyTimeline(draftTimeline) ? 'В облако' : 'Сохранено'}</span>
+            </button>
           </>}
-          <button type="button" aria-pressed={previewMode} onClick={() => { setPreviewMode(!previewMode); setEditorOpen(false); setCreateMenuOpen(false); setProjectMenuOpen(false); }}>{previewMode ? <Pencil size={15} /> : <Play size={15} />} {previewMode ? 'Редактор' : 'Просмотр'}</button>
-          {!previewMode && <button type="button" className="studio-save" title="Сохранить (Ctrl/⌘+S)" disabled={!isDirty || isSaving} onClick={() => void handleSave()}><Check size={17} /> {isSaving ? 'Сохраняем…' : 'Сохранить'}</button>}
+          <button className="outline-action" title={previewMode ? 'Вернуться в редактор' : 'Просмотр'} onClick={() => { setViewerMode(null); setPreviewMode(!previewMode); closeEditor(); }}>
+            {previewMode ? <Pencil/> : <Play/>}<span>{previewMode ? 'Редактор' : 'Просмотр'}</span>
+          </button>
+          {editing && <button className="outline-action" title="Экспорт и доступ" onClick={() => openPanel('share')}><Download/><span>Экспорт</span></button>}
         </div>}
       </header>
-
-      <main className={`no-print relative flex min-h-0 flex-1 overflow-hidden lenta-workspace ${canEdit && !previewMode ? 'lenta-editing' : ''}`}>
-        {canEdit && !previewMode && <div className="lenta-corner-left">
-          <div className="lenta-corner-row">
-            <button type="button" aria-expanded={createMenuOpen} onClick={() => { setCreateMenuOpen(!createMenuOpen); setProjectMenuOpen(false); }}><Plus size={17} /> Создать</button>
-            <button type="button" onClick={() => { setCreateMenuOpen(false); setSelectedStoryId(null); setActiveTab('stories'); setEditorOpen(true); }}><Pencil size={15} /> События</button>
-          </div>
-          <div className="lenta-corner-row"><button type="button" onClick={() => { setCreateMenuOpen(false); setActiveTab('share'); setEditorOpen(true); }}><Download size={16} /> Экспорт и доступ <span className="lenta-format">CSV</span><span className="lenta-format">JSON</span></button></div>
-          {createMenuOpen && <div className="lenta-create-menu" role="group" aria-label="Создание объектов">
-            <button type="button" onClick={() => { setCreateMenuOpen(false); setSelectedStoryId(null); setActiveTab('stories'); setEditorOpen(true); setCreateRequest({ year: centerYear }); }}>Событие</button>
-            <button type="button" onClick={() => { setCreateMenuOpen(false); setActiveTab('categories'); setEditorOpen(true); }}>Категория</button>
-            <button type="button" onClick={() => { setCreateMenuOpen(false); setActiveTab('periods'); setEditorOpen(true); }}>Период</button>
-            <button type="button" onClick={() => { setCreateMenuOpen(false); setSelectedStoryId(null); setActiveTab('stories'); setEditorOpen(true); }}>Группировка событий</button>
-          </div>}
-        </div>}
+      <main className="no-print relative flex min-h-0 flex-1 overflow-hidden lenta-workspace">
         <TimelineCanvas
-          timeline={draftTimeline}
+          key={draftTimeline.id}
+          timeline={{ ...draftTimeline, look: { ...draftTimeline.look, zoom: viewZoom ?? draftTimeline.look.zoom, viewMode: viewerMode ?? draftTimeline.look.viewMode } }}
           centerYear={centerYear}
           onCenterYearChange={setCenterYear}
-          onZoomChange={(zoom) => {
-            if (canEditTimelineMeta) {
-              dispatchDraft({ type: 'view', update: (prev) => ({ ...prev, look: { ...prev.look, zoom } }) });
-            } else {
-              // View-only/local preference: don't create fake "unsaved" meta changes.
-              dispatchDraft({ type: 'view', update: (prev) => ({ ...prev, look: { ...prev.look, zoom } }) });
-              setSavedTimeline((prev) => ({ ...prev, look: { ...prev.look, zoom } }));
-            }
-          }}
+          onZoomChange={setViewZoom}
+          onCreateAt={editing ? createAt : undefined}
+          onPanel={editing ? openPanel : undefined}
+          onMoveStory={editing ? handleUpdateStory : undefined}
           onToggleViewMode={() => {
-            const nextMode = draftTimeline.look.viewMode === '2d' ? '3d' : '2d';
-            if (canEditTimelineMeta) {
+            const nextMode = (viewerMode ?? draftTimeline.look.viewMode) === '2d' ? '3d' : '2d';
+            if (canEditTimelineMeta && editing) {
               handleUpdateLook({ viewMode: nextMode });
             } else {
-              dispatchDraft({ type: 'view', update: (prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }) });
-              setSavedTimeline((prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }));
+              setViewerMode(nextMode);
             }
           }}
           selectedStoryId={selectedStoryId}
           onOpenStoryModal={(story) => setModalStoryId(story.id)}
-          onEditStory={(story) => {
-            if (!canEdit) return;
-            setSelectedStoryId(story.id);
-            setActiveTab('stories');
-            setEditorOpen(true);
-            setCenterYear(story.sortKey);
-          }}
-          onOpenAbout={() => setShowAbout(true)}
+          onEditStory={(story) => openPanel('stories', story)}
           canEdit={canEdit && !previewMode}
-          onOpenAppearance={canEditTimelineMeta && !previewMode ? () => { setActiveTab('look'); setEditorOpen(true); } : undefined}
-          onOpenSettings={canEditTimelineMeta && !previewMode ? () => { setActiveTab('settings'); setEditorOpen(true); } : undefined}
-          onOpenDetails={canEditTimelineMeta && !previewMode ? () => { setActiveTab('details'); setEditorOpen(true); } : undefined}
+          onOpenAppearance={canEditTimelineMeta && editing ? () => openPanel('look') : undefined}
         />
 
-        {canEdit && !previewMode && !isEmbedMode && (
-          <EditorPanel
+        {editing && editorOpen && (
+          <Suspense fallback={<aside className="lenta-context-editor p-5" aria-busy="true">Загружаем редактор…</aside>}>
+          <EditorPanel key={panelSession}
             timeline={draftTimeline}
             isOpen={editorOpen}
-            onToggleOpen={() => setEditorOpen((o) => !o)}
+            onToggleOpen={closeEditor}
             activeTab={activeTab}
-            onChangeTab={setActiveTab}
             selectedStoryId={selectedStoryId}
             onSelectStory={setSelectedStoryId}
             isDirty={isDirty}
             isSaving={isSaving}
             saveStatusText={saveStatusText}
-            onSave={() => {
-              void handleSave();
-            }}
-            onUndo={handleUndo}
             user={user}
             isOwner={isOwner}
             canEditMeta={canEditTimelineMeta}
             groupCode={groupCode}
             editors={editors}
             onSignIn={handleSignIn}
-            onSignOut={handleSignOut}
-            onOpenMyTimelines={() => setTimelinesModalMode('timelines')}
-            onOpenAccount={() => setTimelinesModalMode('account')}
-            onOpenHelp={() => setShowHelp(true)}
             createRequest={createRequest}
             onCreateRequestHandled={() => setCreateRequest(null)}
             onAddStory={handleAddStory}
@@ -1007,7 +1064,7 @@ export default function App() {
               setDraftTimeline((prev) => ({ ...prev, stories: groupCategoryStories(groupCategoryStories(prev.stories, categoryId, new Set(removed), ''), categoryId, new Set(ids), name) }));
             }}
             onDeleteStory={handleDeleteStory}
-            onFocusStoryDate={(y) => setCenterYear(y)}
+            onFocusStoryDate={(y) => { if ((viewZoom ?? draftTimeline.look.zoom) !== 1) setCenterYear(y); }}
             onUpdateTimeline={handleUpdateTimeline}
             onUpdateLook={handleUpdateLook}
             onUpdateSettings={handleUpdateSettings}
@@ -1045,6 +1102,7 @@ export default function App() {
             onImportJson={handleImportJson}
             onRefreshFromCloud={handleRefreshFromCloud}
           />
+          </Suspense>
         )}
       </main>
 
@@ -1054,10 +1112,11 @@ export default function App() {
       {/* MODALS */}
       {modalStory && (
         <StoryModal
+          key={modalStory.id}
           story={modalStory}
           category={draftTimeline.categories.find((c) => c.id === modalStory.categoryId)}
           settings={draftTimeline.settings}
-          canEdit={canEdit}
+          canEdit={editing}
           hasPrev={modalStoryIdx > 0}
           hasNext={modalStoryIdx < sortedStories.length - 1}
           onPrev={() => {
@@ -1101,7 +1160,7 @@ export default function App() {
           onDeleteTimeline={handleDeleteTimeline}
           onJoinGroupTimeline={handleJoinGroupTimeline}
           onSignIn={handleSignIn}
-          onSignOut={handleSignOut}
+          onSignOut={() => runWithUnsavedGuard(handleSignOut)}
           onClose={() => setTimelinesModalMode(null)}
         />
       )}

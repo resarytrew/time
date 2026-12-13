@@ -49,10 +49,13 @@ export const StoryModal: React.FC<StoryModalProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if ((e.target as Element)?.closest?.('audio,video,input')) return;
+      if (e.key === 'ArrowLeft' && hasPrev) onPrev();
+      if (e.key === 'ArrowRight' && hasNext) onNext();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, onPrev, onNext, hasPrev, hasNext]);
 
   const activeMedia = mediaList[Math.min(activeMediaIdx, Math.max(0, mediaList.length - 1))];
   const paragraphs = (story.body || '').split(/\n\s*\n/).filter((p) => p.trim().length > 0);
@@ -62,7 +65,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={story.title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="story-modal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -110,8 +113,8 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 whitespace-nowrap"
               >
-                <Pencil className="h-3.5 w-3.5" />
-                Редактировать историю
+                <Pencil className="h-3.5 w-3.5" aria-label="Редактировать событие" />
+                <span className="hidden sm:inline">Редактировать</span>
               </button>
             )}
             <button
@@ -284,7 +287,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700 hover:text-indigo-900"
               >
-                Узнать подробнее по ссылке
+                Открыть источник
                 <ExternalLink className="h-4 w-4" />
               </a>
             </div>
@@ -300,7 +303,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
-            Предыдущая история
+            Назад
           </button>
           <button
             type="button"
@@ -308,7 +311,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
             onClick={onNext}
             className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
           >
-            Следующая история
+            Далее
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>

@@ -11,7 +11,6 @@ import {
   Film,
   Image as ImageIcon,
   Music,
-  Plus,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -22,7 +21,9 @@ import type {
   TimelineData,
   TimelineDate,
 } from '../../types/timeline';
-import { dateToDecimalYear, formatTimelineDate } from '../../utils/dateUtils';
+import { cursorDate } from '../../utils/boardLayout';
+import { parseEventLines } from '../../utils/eventPaste';
+import { dateToDecimalYear, formatTimelineDate, validDate } from '../../utils/dateUtils';
 import { DateFieldGroup } from './DateFieldGroup';
 import { ImagePickerPopover } from './ImagePickerPopover';
 
@@ -42,9 +43,9 @@ interface StoriesTabProps {
   timeline: TimelineData;
   selectedStoryId: string | null;
   onSelectStory: (storyId: string | null) => void;
-  createRequest: { year: number } | null;
+  createRequest: { year: number; categoryId?: string; span?: number } | null;
   onCreateRequestHandled: () => void;
-  onAddStory: (story: Story) => void;
+  onAddStory: (story: Story | Story[]) => void;
   onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
   onBulkTags: (ids: string[], tags: string[], remove: boolean) => void;
   onBulkStories: (ids: string[], categoryId: string | null) => void;
@@ -77,7 +78,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<string | null>(null);
   const [newestFirst, setNewestFirst] = useState(false);
-  const [bulk, setBulk] = useState(false);
+  const [bulk, setBulk] = useState(!selectedStoryId && !createRequest);
   const [picked, setPicked] = useState<string[]>([]);
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [textField, setTextField] = useState<StoryTextField>('title');
@@ -87,6 +88,9 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
   const [bulkTags, setBulkTags] = useState('');
   const [bulkCategory, setBulkCategory] = useState<string | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [multi, setMulti] = useState(false);
+  const [lines, setLines] = useState('');
+  const parsed = useMemo(() => parseEventLines(lines), [lines]);
   const [isCreating, setIsCreating] = useState(false);
   const newTitleRef = useRef<HTMLInputElement>(null);
   const [lastAddedTitle, setLastAddedTitle] = useState('');
@@ -105,16 +109,21 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
 
   useEffect(() => {
     if (!createRequest) return;
-    const year = Math.round(createRequest.year);
+    setMulti(false);
+    setBulk(false);
+    setLines('');
+
     setIsCreating(true);
     setCreateError('');
     setLastAddedTitle('');
     setNewTitle('');
-    setNewCategory('');
-    setNewDate({ year: Math.max(1, Math.abs(year)), era: year < 0 ? 'BC' : 'AD' });
+    setNewCategory(createRequest.categoryId ?? timeline.categories[0]?.id ?? '');
+    setNewDate(cursorDate(createRequest.year,createRequest.span ?? 100));
     onSelectStory(null);
     onCreateRequestHandled();
   }, [createRequest, onSelectStory, onCreateRequestHandled]);
+
+  useEffect(() => { if (selectedStoryId) setIsCreating(false); },[selectedStoryId]);
 
   const sortedStories = useMemo(
     () => [...timeline.stories].sort((a, b) => a.sortKey - b.sortKey),
@@ -159,23 +168,27 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
     ? sortedStories.findIndex((s) => s.id === activeStory.id)
     : -1;
 
-  const handleOpenCreateForm = () => {
-    setIsCreating(true);
-    setCreateError('');
-    setLastAddedTitle('');
-    setNewTitle('');
-    const year = Math.round((timeline.startYear + timeline.endYear) / 2);
-    setNewCategory(activeStory?.categoryId || categoryFilter || '');
-    setNewDate(activeStory ? { ...activeStory.startDate, formatOverride: null } : {
-      year: Math.max(1, Math.abs(year)),
-      era: year < 0 ? 'BC' : 'AD',
-    });
-    onSelectStory(null);
-  };
-
   const createStory = (continueAdding: boolean) => {
+    if (multi) {
+      if (!parsed.length || parsed.some(row => row.error)) return;
+      const batch: Story[] = parsed.map(row => ({
+        id: 'st_' + crypto.randomUUID(), timelineId:timeline.id, authorId:currentUserId,
+        title:row.title, intro:'', body:'', startDate:row.date!, endDate:null, sortKey:dateToDecimalYear(row.date!),
+        categoryId:newCategory, tags:[], link:'', media:[],
+      }));
+      onAddStory(batch);
+      onFocusStoryDate(batch[0].sortKey);
+      setLines('');
+      setIsCreating(false);
+      setMulti(false);
+      return;
+    }
+    if (!validDate(newDate)) {
+      setCreateError('Проверьте год, месяц и день.');
+      return;
+    }
     if (!newTitle.trim()) {
-      setCreateError('Введите заголовок истории.');
+      setCreateError('Укажите название события.');
       return;
     }
     const sortKey = dateToDecimalYear(newDate);
@@ -236,22 +249,38 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-600 hover:text-neutral-900"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Все истории
+            Все события
           </button>
-          <span className="text-xs font-medium text-neutral-400">Новая история</span>
+
         </div>
 
-        <h3 className="text-lg font-bold text-neutral-900">Добавить историю</h3>
+        <div className="creation-mode">
+          <button type="button" aria-pressed={!multi} onClick={()=>setMulti(false)}>Одно событие</button>
+          <button type="button" aria-pressed={multi} onClick={()=>setMulti(true)}>Вставить список</button>
+        </div>
 
         <form onSubmit={(event) => { event.preventDefault(); createStory(false); }} className="space-y-4">
+          {multi ? <>
+            <label htmlFor="paste-list" className="text-neutral-700 text-sm">По одному событию на строку</label>
+            <textarea id="paste-list" autoFocus rows={6} value={lines} onChange={e=>setLines(e.target.value)}
+              placeholder={'1957 — Первый спутник\n12 апреля 1961 — Полёт Гагарина'}
+              className="mt-2 w-full bg-white rounded-lg border border-neutral-300 p-3 text-sm"/>
+            <p className="text-xs leading-relaxed text-neutral-500">Можно вставить два столбца из таблицы. Сначала дата или год, затем название.</p>
+            {!!parsed.length && <ol className="max-h-48 overflow-auto lenta-scroll text-xs divide-y divide-neutral-200" aria-label="Предпросмотр списка">
+              {parsed.map(row=><li key={row.number} className="py-2 break-words">
+                {row.error ? <span className="text-rose-600">Строка {row.number} · {row.error}</span> :
+                  <><b className="text-blue-700">{formatTimelineDate(row.date!)}</b> · {row.title}</>}
+              </li>)}
+            </ol>}
+          </> : <>
           {lastAddedTitle && <p role="status" className="rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">Добавлено: «{lastAddedTitle}». Дата и категория сохранены для следующего события.</p>}
           <div>
             <label htmlFor="new-story-title" className="block text-xs font-semibold text-neutral-700 mb-1">
-              Заголовок истории *
+              Название события *
             </label>
             <input
               id="new-story-title"
-              ref={newTitleRef}
+              ref={newTitleRef} maxLength={200}
               type="text"
               value={newTitle}
               onChange={(e) => {
@@ -268,8 +297,9 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           <DateFieldGroup
             label="Когда это произошло"
             value={newDate}
-            onChange={setNewDate}
+            onChange={date => {setNewDate(date);setCreateError('');}}
           />
+          </>}
 
           {timeline.categories.length > 0 && <div>
             <label htmlFor="new-story-category" className="mb-1 block text-xs font-semibold text-neutral-700">Категория</label>
@@ -281,14 +311,14 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           </div>}
 
           <button
-            type="submit"
-            className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors"
+            type="submit" disabled={multi && (!parsed.length || parsed.some(row=>row.error))}
+            className="w-full disabled:opacity-50 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors"
           >
-            Добавить на временную шкалу
+            {multi ? `Добавить события · ${parsed.length}` : 'Добавить на временную шкалу'}
           </button>
-          <button type="button" onClick={() => createStory(true)} className="w-full rounded-lg border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+          {!multi && <button type="button" onClick={() => createStory(true)} className="w-full rounded-lg border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
             Добавить и создать ещё
-          </button>
+          </button>}
         </form>
       </div>
     );
@@ -346,7 +376,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
 
     return (
       <div className="space-y-5">
-        {/* Top bar: Все истории + Prev/Next arrows + Add Story */}
+        {/* Top bar: Все события + Prev/Next arrows + Add Story */}
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-neutral-200">
           <button
             type="button"
@@ -354,7 +384,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-700 hover:text-neutral-950 whitespace-nowrap"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Все истории
+            Все события
           </button>
 
           <div className="flex items-center gap-1">
@@ -388,14 +418,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             >
               <ChevronRight className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={handleOpenCreateForm}
-              className="ml-1 inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Добавить историю
-            </button>
+
           </div>
         </div>
 
@@ -438,7 +461,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             Заголовок
           </label>
           <input
-            id="edit-story-title"
+            id="edit-story-title" maxLength={200}
             type="text"
             value={activeStory.title}
             onChange={(e) => updateField({ title: e.target.value })}
@@ -700,7 +723,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           {confirmDeleteId === activeStory.id ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 p-3">
               <p className="text-xs font-semibold text-rose-800">
-                Удалить историю «{activeStory.title}»?
+                Удалить событие «{activeStory.title}»?
               </p>
               <div className="mt-2.5 flex items-center gap-2">
                 <button
@@ -730,7 +753,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-800"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Удалить историю
+              Удалить событие
             </button>
           )}
         </div>
@@ -753,16 +776,9 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           <p className="text-[11px] font-medium text-neutral-500 truncate max-w-[160px]">
             {timeline.title}
           </p>
-          <h3 className="text-lg font-bold text-neutral-950">Истории</h3>
+          <h3 className="text-lg font-bold text-neutral-950">Управление событиями</h3>
         </div>
-        <button
-          type="button"
-          onClick={handleOpenCreateForm}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Добавить историю
-        </button>
+
       </div>
 
       {/* Find Story Search Input */}
@@ -780,7 +796,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             clearSelection();
             setFocusedIndex(0);
           }}
-          placeholder="Найти историю по названию или году..."
+          placeholder="Найти событие по названию или году…"
           className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-3 pl-8 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-none"
         />
       </div>
@@ -883,7 +899,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           <div className="p-6 text-center">
             <p className="text-xs font-semibold text-neutral-700">Истории не найдены</p>
             <p className="mt-1 text-[11px] text-neutral-500">
-              Измените поисковый запрос или нажмите «Добавить историю».
+              Измените запрос или добавьте событие с помощью кнопки «+ Событие».
             </p>
           </div>
         ) : (

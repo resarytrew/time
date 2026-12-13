@@ -52,9 +52,9 @@ export function saveLocalTimeline(tl: TimelineData): void {
     } else {
       existing.unshift(tl);
     }
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(existing.slice(0, 20)));
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(existing));
   } catch {
-    // Ignore storage quota errors in guest mode
+    throw new Error('Браузеру не хватает места для сохранения. Скачайте копию проекта в JSON.');
   }
 }
 
@@ -63,7 +63,7 @@ export function deleteLocalTimeline(timelineId: string): void {
     const filtered = loadLocalTimelines().filter((t) => t.id !== timelineId);
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(filtered));
   } catch {
-    // Ignore
+    throw new Error('Не удалось удалить локальную ленту.');
   }
 }
 

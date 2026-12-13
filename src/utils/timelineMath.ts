@@ -79,7 +79,7 @@ export function buildAxisColumns(
     1000,
   ];
 
-  let step = candidateSteps[candidateSteps.length - 1];
+  let step = Math.max(1000, 10 ** Math.ceil(Math.log10(span / safeMaxCols)));
   for (const s of candidateSteps) {
     const count = span / s;
     if (count <= safeMaxCols) {
@@ -158,7 +158,7 @@ export function layoutStories2D(
   const paddingPx = spacing === 'compact' ? 10 : spacing === 'wide' ? 36 : 20;
   // Minimum horizontal center-to-center distance in % so two cards in the same lane NEVER touch
   const minGapPct = ((cardPx + paddingPx) / safeWidth) * 100;
-  const maxLanes = layout === 'categories' ? Math.max(1, categories.length) : 4;
+  const maxLanes = layout === 'categories' ? Math.max(1, categories.length) : 0;
 
   // Track last occupied center xPct per lane for greedy collision avoidance
   const laneLastCenter: number[] = Array(maxLanes).fill(-999);
@@ -167,12 +167,11 @@ export function layoutStories2D(
   for (const story of sorted) {
     const startDec = dateToDecimalYear(story.startDate);
     const endDec = story.endDate ? dateToDecimalYear(story.endDate) : null;
-    const xPct = ((startDec - viewStart) / span) * 100;
+    const anchor = ((startDec - viewStart) / span) * 100;
+    const xPct = Math.max(134 / safeWidth * 100, Math.min(100-134 / safeWidth * 100, anchor));
     const endXPct = endDec !== null ? ((endDec - viewStart) / span) * 100 : null;
 
-    // Keep slightly off-screen cards for smooth panning transitions
-    if (xPct < -35 && (endXPct === null || endXPct < -10)) continue;
-    if (xPct > 135) continue;
+    if (anchor > 100 || (anchor < 0 && (endXPct === null || endXPct < 0))) continue;
 
     const catInfo = catMap.get(story.categoryId);
     const categoryColor = catInfo?.cat.color ?? primaryColor;
@@ -182,21 +181,8 @@ export function layoutStories2D(
     if (layout === 'categories') {
       chosenLane = catInfo ? catInfo.idx : 0;
     } else {
-      let bestLane = 0;
-      let smallestEdge = Infinity;
-      let placed = false;
-      for (let lane = 0; lane < maxLanes; lane++) {
-        if (xPct - laneLastCenter[lane] >= minGapPct) {
-          chosenLane = lane;
-          placed = true;
-          break;
-        }
-        if (laneLastCenter[lane] < smallestEdge) {
-          smallestEdge = laneLastCenter[lane];
-          bestLane = lane;
-        }
-      }
-      if (!placed) chosenLane = bestLane;
+      const free = laneLastCenter.findIndex(right => xPct - right >= minGapPct);
+      chosenLane = free < 0 ? laneLastCenter.length : free;
       laneLastCenter[chosenLane] = xPct;
     }
 
@@ -216,8 +202,8 @@ export function layoutStories2D(
 }
 
 /**
- * Computes 3D perspective corridor placement for stories relative to the current centerYear.
- * Stories close to centerYear appear large in the foreground; future stories recede along the Z axis.
+ * Builds a perspective gallery around the nearest event.
+
  */
 export function layoutStories3D(
   stories: Story[],
@@ -229,40 +215,22 @@ export function layoutStories3D(
 ): Positioned3DCard[] {
   const catMap = new Map(categories.map((c) => [c.id, c]));
   const sorted = [...stories].sort((a, b) => a.sortKey - b.sortKey);
-  const windowForward = visibleSpanYears * 1.45 * depthScale;
-  const windowBehind = visibleSpanYears * 0.08;
-
+  // Use discrete neighbour positions so nearby launches never share a slot.
   const cards: Positioned3DCard[] = [];
-  sorted.forEach((story, idx) => {
-    const startDec = dateToDecimalYear(story.startDate);
-    const delta = startDec - centerYear;
-    if (delta < -windowBehind || delta > windowForward) return;
-
-    const depthRatio = Math.max(0, Math.min(1, delta / Math.max(0.5, windowForward)));
-    const scale = Math.max(0.36, 1.04 - depthRatio * 0.64);
-    const opacity =
-      delta < 0
-        ? Math.max(0.25, 1 + (delta / Math.max(0.1, windowBehind)) * 0.75)
-        : Math.max(0.24, 1 - depthRatio * 0.72);
-
-    // Alternate left / right / center lanes cleanly so foreground cards never stack directly over each other
-    const laneOrder = [-1, 1, 0];
-    const laneSlot = laneOrder[idx % 3];
-    const spreadX = 275 * scale;
-    const translateX = laneSlot * spreadX;
-    // Perspective vertical convergence: foreground near bottom (+135px), horizon near top (-175px)
-    const translateY = 135 - depthRatio * 310;
-    const zIndex = Math.round(1000 - depthRatio * 500);
-
+  const closest = sorted.reduce((best,story,i) =>
+    Math.abs(story.sortKey-centerYear) < Math.abs(sorted[best].sortKey-centerYear) ? i : best, 0);
+  sorted.forEach((story, index) => {
+    const slot = index - closest;
+    const d = Math.abs(slot);
+    if (d > 2 || Math.abs(story.sortKey-centerYear) > visibleSpanYears * .55) return;
     const cat = catMap.get(story.categoryId);
     cards.push({
-      story,
-      depthRatio,
-      scale,
-      opacity,
-      translateY,
-      translateX,
-      zIndex,
+      story, depthRatio: d / 2,
+      scale: 1 / (1 + d * .25 * depthScale),
+      opacity: 1 - d * .16,
+      translateY: -d * 16,
+      translateX: Math.sign(slot) * [0, 340, 575][d],
+      zIndex: 10 - d,
       categoryColor: cat?.color ?? primaryColor,
       categoryTitle: cat?.title ?? 'Без категории',
     });

@@ -94,7 +94,7 @@ interface MyTimelinesModalProps {
   timelines: TimelineData[];
   activeTimelineId: string;
   onSelectTimeline: (tl: TimelineData) => void;
-  onCreateTimeline: (title: string) => void;
+  onCreateTimeline: (title: string, startYear: number, endYear: number) => void;
   onDeleteTimeline: (id: string) => void;
   onJoinGroupTimeline: (timelineId: string, code: string) => Promise<string | null>;
   onSignIn: () => void;
@@ -115,6 +115,9 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
   onSignOut,
   onClose,
 }) => {
+  const [from, setFrom] = useState(String(new Date().getFullYear()-10));
+  const [to, setTo] = useState(String(new Date().getFullYear()+2));
+  const validRange = from && to && Number(from)<Number(to);
   const [newTitle, setNewTitle] = useState('');
   const [joinTlId, setJoinTlId] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -133,7 +136,8 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newTitle.trim() || 'Моя новая шкала';
-    onCreateTimeline(trimmed);
+    if (!validRange) return;
+    onCreateTimeline(trimmed, Number(from), Number(to));
     setNewTitle('');
     onClose();
   };
@@ -221,11 +225,11 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
           {/* Create New Timeline */}
           <form onSubmit={handleCreate} className="space-y-2">
             <label htmlFor="create-tl-title" className="block text-xs font-bold text-neutral-800">
-              Создать новую временную шкалу
+              Новая лента
             </label>
             <div className="flex gap-2">
               <input
-                id="create-tl-title"
+                id="create-tl-title" maxLength={160}
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
@@ -233,13 +237,22 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                 className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-blue-500 focus:outline-none"
               />
               <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 whitespace-nowrap"
+                type="submit" disabled={!validRange}
+                className="disabled:opacity-50 inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 whitespace-nowrap"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Создать
               </button>
             </div>
+            <div className="grid grid-cols-2 gap-3 text-xs text-neutral-600">
+              <label>Год начала
+                <input className="mt-1 rounded-lg px-3 py-2 border border-neutral-300 w-full bg-white text-neutral-900" type="number" min={-1000000} max={99999} required value={from} onChange={e=>setFrom(e.target.value)}/>
+              </label>
+              <label>Год окончания
+                <input className="mt-1 rounded-lg px-3 py-2 border border-neutral-300 w-full bg-white text-neutral-900" type="number" min={-999999} max={100000} required value={to} onChange={e=>setTo(e.target.value)}/>
+              </label>
+            </div>
+            {!validRange && <p role="alert" className="text-xs text-rose-600">Год окончания должен быть позже начала.</p>}
           </form>
 
           {/* List of Timelines */}

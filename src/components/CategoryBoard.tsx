@@ -1,8 +1,21 @@
-import { useState } from 'react';
-import { ChevronDown, Folder, Layers, Pencil, Scan } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Folder,
+  Layers,
+  Pencil,
+  Satellite,
+  Rocket,
+  Orbit,
+  Telescope,
+  Scan,
+  CalendarDays,
+} from 'lucide-react';
 import type { Story, TimelineData } from '../types/timeline';
-import { dateToDecimalYear, formatDateRange } from '../utils/dateUtils';
+import { dateToDecimalYear, formatDateRange, formatTimelineDate, formatDecimalYearIndicator } from '../utils/dateUtils';
+import { buildAxisColumns } from '../utils/timelineMath';
 import { getPrimaryImage } from '../utils/mediaUtils';
+import { cursorDate, placeCards, shiftStory } from '../utils/boardLayout';
 
 interface Props {
   timeline: TimelineData;
@@ -14,116 +27,397 @@ interface Props {
   selected: string | null;
   onOpen: (story: Story) => void;
   onEdit?: (story: Story) => void;
+  onMove?: (story: Story) => void;
+  onCreate?: (year: number, categoryId: string, span?: number) => void;
   onFocusPeriod: (from: number, to: number) => void;
 }
 
-export function CategoryBoard({ timeline, stories, start, span, width, hidden, selected, onOpen, onEdit, onFocusPeriod }: Props) {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
+const icons: Record<string, typeof Layers> = {
+  cat_milestones: Telescope,
+  cat_manned: Rocket,
+  cat_moon: Orbit,
+  cat_stations: Satellite,
+};
+const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
+
+export function CategoryBoard({
+  timeline,
+  stories,
+  start,
+  span,
+  width,
+  hidden,
+  selected,
+  onOpen,
+  onEdit,
+  onCreate,
+  onMove,
+  onFocusPeriod,
+}: Props) {
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
-  const compact = width < 640;
-  const track = Math.max(80, width - (compact ? 46 : 196));
-  const cardWidth = Math.min(compact ? 158 : 208, track);
+  const [hover, setHover] = useState<number | null>(null);
+  const [ghost, setGhost] = useState<{ story: Story; x: number; y: number } | null>(null);
+  const drag = useRef<{ story: Story; x: number; y: number; moved: boolean } | null>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const compact = width < 740;
+  const labelWidth = compact ? 0 : clamp(width * 0.17, 206, 252);
+  const pad = compact ? 14 : 26;
+  const track = Math.max(1, width - labelWidth - 2 * pad);
+  const gap = compact ? 10 : clamp(track * 0.022, 16, 34);
+  const maxSize = timeline.look.spacing === 'compact' ? 200 : timeline.look.spacing === 'wide' ? 286 : 252;
+  const size = Math.min(
+    track,
+    compact ? clamp((track - gap) / 2, 158, 216) : clamp((track - gap * 3) / 4, 172, maxSize)
+  );
   const x = (year: number) => ((year - start) / span) * track;
-  const categoryIds = new Set(timeline.categories.map((category) => category.id));
-  const lanes = timeline.categories.filter((category) => !hidden.includes(category.id));
-  if (stories.some((story) => !categoryIds.has(story.categoryId))) {
-    lanes.push({ id: '', title: 'Без категории', color: '#94a3b8' });
+  const rangeStart = Math.max(timeline.startYear, start);
+  const rangeEnd = Math.min(timeline.endYear, start + span);
+  const columns = buildAxisColumns(start, start + span, Math.max(4, Math.floor(track / (span < 8 ? 96 : 85))));
+  const categoryIds = new Set(timeline.categories.map((c) => c.id));
+  const lanes = timeline.categories.filter((c) => !hidden.includes(c.id));
+  if (stories.some((s) => !categoryIds.has(s.categoryId)) || !timeline.categories.length) {
+    lanes.push({ id: '', title: 'Без категории', color: '#9fb2c9' });
   }
-  const periods = timeline.periods.map((period) => ({
-    ...period, from: dateToDecimalYear(period.startDate), to: dateToDecimalYear(period.endDate),
-  })).filter(({ from, to }) => to >= start && from <= start + span);
+  const periods = timeline.periods
+    .map((period) => ({
+      ...period,
+      from: dateToDecimalYear(period.startDate),
+      to: dateToDecimalYear(period.endDate),
+    }))
+    .filter(({ from, to }) => to >= start && from <= start + span)
+    .sort((a, b) => a.from - b.from);
+  const ends: number[] = [];
+  const bands = periods.map((period) => {
+    const left = Math.max(0, x(period.from));
+    const right = Math.min(track, x(period.to));
+    let row = ends.findIndex((end) => end <= left + 1);
+    if (row < 0) row = ends.length;
+    ends[row] = right;
+    return { ...period, left, right, row };
+  });
+
+  useEffect(() => {
+    if (!selected) return;
+    const card = board.current?.querySelector<HTMLElement>('[data-selected="true"]');
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected, start, width]);
+
+  const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id]);
+  const pointerPosition = (e: React.PointerEvent) =>
+    e.clientX - (board.current?.getBoundingClientRect().left || 0) - labelWidth - pad;
 
   return (
-    <div className="category-board lenta-scroll" data-category-board>
-      {periods.length > 0 && <div className="category-periods" aria-label="Периоды на экране">
-        {periods.map((period) => (
-          <button type="button" key={period.id} style={{ color: period.color }}
-            onClick={() => onFocusPeriod(period.from, period.to)}
-            title={period.description || period.title}>
-            <Folder size={15} /> <span>{period.title}</span>
-            <small>{formatDateRange(period.startDate, period.endDate, 'yyyy')}</small>
-          </button>
-        ))}
-      </div>}
-      {!lanes.length && <p className="category-empty">Нет видимых категорий или событий.</p>}
-      {lanes.map((category) => {
-        const members = stories.filter((story) => category.id ? story.categoryId === category.id : !categoryIds.has(story.categoryId));
-        const isCollapsed = Boolean(collapsed[category.id]);
-        const groups = new Map<string, Story[]>();
-        const ungrouped: Story[] = [];
-        for (const story of members) {
-          if (!category.id || !story.groupName) ungrouped.push(story);
-          else {
-            const group = groups.get(story.groupName);
-            if (group) group.push(story);
-            else groups.set(story.groupName, [story]);
-          }
-        }
-        const renderTrack = (trackStories: Story[]) => {
-        const ends: number[] = [];
-        const cards = trackStories.filter((story) => story.sortKey >= start && story.sortKey <= start + span)
-          .sort((a, b) => a.sortKey - b.sortKey).map((story) => {
-            const anchor = x(story.sortKey);
-            const left = Math.max(0, Math.min(track - cardWidth, anchor - cardWidth / 2));
-            let row = ends.findIndex((end) => end + 10 <= left);
-            if (row < 0) row = ends.length;
-            ends[row] = left + cardWidth;
-            return { story, left, anchor, row };
-          });
-          return (
-          <div className="category-track" style={{ height: 28 + Math.max(1, ends.length) * 67 }}>
-            {periods.map((period) => {
-              const left = Math.max(0, x(period.from));
-              return <span key={period.id} aria-hidden="true" className="category-period-band"
-                style={{ left, width: Math.max(0, Math.min(track, x(period.to)) - left), color: period.color }} />;
-            })}
-            {cards.length === 0 && <p className="category-empty">На этом отрезке нет событий</p>}
-            {cards.map(({ story, left, anchor, row }) => {
-              const image = getPrimaryImage(story.media);
-              return <div key={story.id} className="category-card" data-story-card="true"
-                data-selected={selected === story.id} style={{ left, width: cardWidth, top: 20 + row * 67 }}>
-                <span className="category-date-pin" aria-hidden="true" style={{ left: Math.max(3, Math.min(cardWidth - 3, anchor - left)) }} />
-                <button type="button" className="category-card-open" onClick={() => onOpen(story)} title={story.title}>
-                  {image && !broken[image.url] && <img src={image.url} alt="" loading="lazy" onError={() => setBroken((prev) => ({ ...prev, [image.url]: true }))} />}
-                  <span><small>{formatDateRange(story.startDate, story.endDate, timeline.settings.dateFormat)}</small><strong>{story.title}</strong></span>
-                </button>
-                {onEdit && <button type="button" className="category-edit" title="Редактировать" aria-label={`Редактировать: ${story.title}`} onClick={() => onEdit(story)}><Pencil size={13} /></button>}
-              </div>;
-            })}
+    <div
+      className="category-board"
+      data-category-board
+      ref={board}
+      style={
+        {
+          '--labels': labelWidth + 'px',
+          '--pad': pad + 'px',
+          '--track': track + 'px',
+          '--card': size + 'px',
+        } as React.CSSProperties
+      }
+      onPointerLeave={() => setHover(null)}
+      onPointerMove={(e) => {
+        const pos = pointerPosition(e);
+        setHover(
+          e.pointerType === 'mouse' &&
+            !e.buttons &&
+            pos >= 0 &&
+            pos <= track &&
+            !(e.target as Element).closest('button,[data-story-card]')
+            ? pos
+            : null
+        );
+      }}
+    >
+      <div className="board-head">
+        {!compact && (
+          <div className="board-summary">
+            <CalendarDays size={16} />
+            {formatDecimalYearIndicator(rangeStart, span)} — {formatDecimalYearIndicator(rangeEnd, span)}
           </div>
+        )}
+        <div className="axis">
+          {bands.length > 0 && (
+            <div className="periods" style={{ height: ends.length * 29 }}>
+              {bands.map((p) => (
+                <button
+                  key={p.id}
+                  style={{ left: p.left, top: p.row * 29, width: Math.max(3, p.right - p.left - 4), color: p.color }}
+                  onClick={() => onFocusPeriod(p.from, p.to)}
+                  title={p.title + ' · ' + formatDateRange(p.startDate, p.endDate, 'yyyy') + ' — приблизить'}
+                  aria-label={p.title}
+                >
+                  <span>{p.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="ruler">
+            {columns.map((col) => (
+              <div key={col.key} style={{ left: col.leftPct + '%', width: col.widthPct + '%' }}>
+                {col.leftPct >= 0 && col.leftPct <= 100 && <span>{col.label}</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {hover !== null && (
+        <div className="date-guide" style={{ left: labelWidth + pad + hover }}>
+          <span
+            style={{ transform: hover > track - 60 ? 'translateX(-85%)' : hover < 60 ? 'translateX(-15%)' : undefined }}
+          >
+            {formatTimelineDate(cursorDate(start + (span * hover) / track, span))}
+          </span>
+        </div>
+      )}
+      <div className="board-scroll lenta-scroll">
+        {!lanes.length && <p className="category-empty">Включите хотя бы одну категорию в фильтрах.</p>}
+        {lanes.map((category) => {
+          const members = stories.filter((s) =>
+            category.id ? s.categoryId === category.id : !categoryIds.has(s.categoryId)
           );
-        };
-        return <section className="category-lane" key={category.id} style={{ '--lane': category.color } as React.CSSProperties}>
-          <h2><button type="button" className="category-lane-toggle" aria-expanded={!isCollapsed}
-            onClick={() => setCollapsed((prev) => ({ ...prev, [category.id]: !isCollapsed }))}>
-            <Layers size={17} aria-hidden="true" /> <span>{category.title}</span> <small title="Событий в категории после фильтрации">{members.length}</small>
-            <ChevronDown size={13} className={isCollapsed ? '-rotate-90' : ''} aria-hidden="true" />
-          </button></h2>
-          <div hidden={isCollapsed} className="category-lane-content">
-            {(ungrouped.length > 0 || groups.size === 0) && renderTrack(ungrouped)}
-            {[...groups].map(([name, group]) => {
-              const id = JSON.stringify([category.id, name]);
-              const open = !closedGroups[id];
-              return <section key={name} className="category-event-group" aria-label={name}>
-                <div className="category-group-heading"><button type="button" className="category-group-toggle" aria-expanded={open}
-                  onClick={() => setClosedGroups((prev) => ({ ...prev, [id]: open }))}>
-                  <Folder size={15} aria-hidden="true" /><strong>{name}</strong><small>{group.length}</small>
-                  <ChevronDown size={14} className={open ? '' : '-rotate-90'} aria-hidden="true" />
+          const Icon = icons[category.id] || Layers;
+          const folded = collapsed.includes(category.id);
+          const groupKey = (s: Story) => JSON.stringify([category.id, s.groupName]);
+          const grouped = new Map<string, Story[]>();
+          const shown = members.filter((s) => {
+            if (!s.groupName) return true;
+            const id = groupKey(s);
+            const group = grouped.get(id) ?? [];
+            group.push(s);
+            grouped.set(id, group);
+            return !closedGroups.includes(id);
+          });
+          const cards = placeCards(shown, start, span, track, size, gap);
+          const rows = Math.max(1, (cards.at(-1)?.row ?? 0) + 1);
+          return (
+            <section
+              key={category.id}
+              className="category-lane"
+              data-lane={category.id}
+              data-folded={folded}
+              data-target={ghost?.story.categoryId === category.id}
+              style={{ '--lane': category.color } as React.CSSProperties}
+            >
+              <h2>
+                <button
+                  className="lane-toggle"
+                  aria-expanded={!folded}
+                  title={category.description || category.title}
+                  onClick={() => setCollapsed(toggle(collapsed, category.id))}
+                >
+                  <i>
+                    <Icon size={22} />
+                  </i>
+                  <span>
+                    {category.title}
+                    <small>
+                      {members.length}{' '}
+                      {members.length % 10 === 1 && members.length % 100 !== 11
+                        ? 'событие'
+                        : [2, 3, 4].includes(members.length % 10) && ![12, 13, 14].includes(members.length % 100)
+                          ? 'события'
+                          : 'событий'}
+                    </small>
+                  </span>
+                  <ChevronDown size={14} />
                 </button>
-                <button type="button" className="category-group-focus" title="Показать даты группы" aria-label={`Показать даты группы: ${name}`}
-                  onClick={() => {
-                    const from = Math.min(...group.map((story) => story.sortKey));
-                    const to = Math.max(...group.map((story) => story.endDate ? Math.max(story.sortKey, dateToDecimalYear(story.endDate)) : story.sortKey));
-                    setClosedGroups((prev) => ({ ...prev, [id]: false }));
-                    onFocusPeriod(from, to);
-                  }}><Scan size={15} /></button></div>
-                {open && renderTrack(group)}
-              </section>;
-            })}
-          </div>
-        </section>;
-      })}
+              </h2>
+              {!folded && (
+                <div
+                  className="lane-body"
+                  onDoubleClick={(e) => {
+                    if (!onCreate || (e.target as Element).closest('button,[data-story-card]')) return;
+                    const pos = clamp(e.clientX - e.currentTarget.getBoundingClientRect().left, 0, track);
+                    onCreate(start + (pos / track) * span, category.id, span);
+                  }}
+                >
+                  {columns.map(
+                    (col) =>
+                      col.leftPct >= 0 &&
+                      col.leftPct <= 100 && (
+                        <i key={col.key} className="lane-grid" style={{ left: col.leftPct + '%' }} />
+                      )
+                  )}
+                  {!!grouped.size && (
+                    <div className="lane-groups">
+                      {[...grouped].map(([id, group]) => {
+                        const from = Math.min(...group.map((s) => s.sortKey));
+                        const to = Math.max(
+                          ...group.map((s) => (s.endDate ? dateToDecimalYear(s.endDate) : s.sortKey))
+                        );
+                        return (
+                          <div key={id}>
+                            <button
+                              title="Свернуть или раскрыть группу"
+                              aria-expanded={!closedGroups.includes(id)}
+                              onClick={() => setClosedGroups(toggle(closedGroups, id))}
+                            >
+                              <Folder size={14} />
+                              {group[0].groupName} · {group.length}
+                              <ChevronDown size={13} />
+                            </button>
+                            <button
+                              aria-label={'Показать даты группы: ' + group[0].groupName}
+                              title="Приблизить группу"
+                              onClick={() => {
+                                setClosedGroups(closedGroups.filter((k) => k !== id));
+                                onFocusPeriod(from, to);
+                              }}
+                            >
+                              <Scan size={13} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {Array.from({ length: rows }, (_, row) => (
+                    <div key={row} className="lane-row">
+                      <div className="lane-line" />
+                      {!cards.length && (
+                        <div className="lane-empty">
+                          {members.length ? (
+                            'На этом участке нет событий'
+                          ) : onCreate ? (
+                            <span className="text-center px-3">
+                              {compact ? 'Нажмите «+ Событие», чтобы начать.' : 'Дважды щёлкните по дорожке, чтобы добавить событие на выбранную дату.'}
+                            </span>
+                          ) : (
+                            'Нет событий'
+                          )}
+                        </div>
+                      )}
+                      {cards
+                        .filter((card) => card.row === row)
+                        .map(({ story, anchor, left }) => {
+                          const image = getPrimaryImage(story.media);
+                          const date = formatDateRange(story.startDate, story.endDate, timeline.settings.dateFormat);
+                          const shortDate =
+                            span > 10 && timeline.settings.dateFormat === 'auto' && !story.startDate.formatOverride;
+                          const year = formatTimelineDate({ ...story.startDate, hour: null }, 'yyyy');
+                          const label = shortDate
+                            ? year +
+                              (story.endDate && story.endDate.year !== story.startDate.year
+                                ? ' – ' + formatTimelineDate({ ...story.endDate, hour: null }, 'yyyy')
+                                : '')
+                            : date;
+                          const pin = clamp(anchor, left + 17, left + size - 17);
+                          return (
+                            <React.Fragment key={story.id}>
+                              <svg className="stem" width={track} height="21" aria-hidden="true">
+                                <path d={`M${pin} 0 C${pin} 12 ${anchor} 9 ${anchor} 21`} />
+                              </svg>
+                              <i className="date-pin" style={{ left: anchor }} />
+                              <article
+                                className="category-card"
+                                data-story-card="true"
+                                data-selected={selected === story.id}
+                                style={{ left }}
+                                data-dragging={ghost?.story.id === story.id}
+                              >
+                                <button
+                                  className="card-open"
+                                  title={date + ' · ' + story.title}
+                                  aria-label={story.title + ', ' + date}
+                                  onPointerDown={(e) => {
+                                    drag.current = null;
+                                    if (!onMove || e.button || e.pointerType === 'touch') return;
+                                    drag.current = { story, x: e.clientX, y: e.clientY, moved: false };
+                                    e.currentTarget.setPointerCapture(e.pointerId);
+                                  }}
+                                  onPointerMove={(e) => {
+                                    const d = drag.current;
+                                    if (
+                                      !d ||
+                                      d.story.id !== story.id ||
+                                      !e.buttons ||
+                                      (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6)
+                                    )
+                                      return;
+                                    d.moved = true;
+                                    const lane = document
+                                      .elementFromPoint(e.clientX, e.clientY)
+                                      ?.closest<HTMLElement>('[data-lane]');
+                                    const moved = shiftStory(
+                                      story,
+                                      ((e.clientX - d.x) / track) * span,
+                                      lane?.dataset.lane ?? story.categoryId,
+                                      span
+                                    );
+                                    setGhost({ story: moved, x: e.clientX, y: e.clientY });
+                                  }}
+                                  onPointerUp={(e) => {
+                                    if (
+                                      ghost &&
+                                      drag.current?.moved &&
+                                      document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-lane]') &&
+                                      (ghost.story.sortKey !== story.sortKey ||
+                                        ghost.story.categoryId !== story.categoryId)
+                                    )
+                                      onMove?.(ghost.story);
+                                    setGhost(null);
+                                  }}
+                                  onPointerCancel={() => {
+                                    drag.current = null;
+                                    setGhost(null);
+                                  }}
+                                  onClick={(e) => {
+                                    if (!drag.current?.moved || !e.detail) onOpen(story);
+                                    drag.current = null;
+                                  }}
+                                >
+                                  {image && !broken[image.url] && (
+                                    <img
+                                      draggable={false}
+                                      src={image.url}
+                                      alt=""
+                                      loading="lazy"
+                                      onError={() => setBroken((prev) => ({ ...prev, [image.url]: true }))}
+                                    />
+                                  )}
+                                  <span>
+                                    <small>{label}</small>
+                                    <strong>{story.title || 'Без названия'}</strong>
+                                  </span>
+                                </button>
+                                {onEdit && (
+                                  <button
+                                    className="card-edit"
+                                    title="Редактировать"
+                                    aria-label={'Редактировать: ' + story.title}
+                                    onClick={() => onEdit(story)}
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                )}
+                              </article>
+                            </React.Fragment>
+                          );
+                        })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
+      {ghost && (
+        <div
+          className="drag-label"
+          style={{ left: Math.min(ghost.x + 14, window.innerWidth - 218), top: ghost.y - 55 }}
+        >
+          {formatTimelineDate(ghost.story.startDate, span <= 25 ? 'auto' : 'yyyy')} ·{' '}
+          {lanes.find((l) => l.id === ghost.story.categoryId)?.title}
+        </div>
+      )}
     </div>
   );
 }

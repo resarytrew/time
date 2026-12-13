@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, Clock, SlidersHorizontal } from 'lucide-react';
 import type { DateFormatPreset, Era, TimelineDate } from '../../types/timeline';
 import {
-  parseSmartDateInput,
+  parseSmartDateInput, validDate,
   RUSSIAN_MONTHS_NOM,
   timelineDateToHtmlInput,
 } from '../../utils/dateUtils';
@@ -23,6 +23,8 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
   compact = false,
 }) => {
   const calendarInputRef = useRef<HTMLInputElement>(null);
+  const [yearText,setYearText] = useState(String(value.year));
+  useEffect(() => setYearText(String(value.year)),[value.year]);
   const [dayText, setDayText] = useState(value.day ? String(value.day) : '');
   const [showTime, setShowTime] = useState(
     value.hour !== null && value.hour !== undefined
@@ -66,15 +68,13 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
       }
     }
 
-    const num = parseInt(trimmed, 10);
-    if (!Number.isNaN(num) && num >= 1 && num <= 31) {
-      onChange({ ...value, day: num });
-    }
+    if (/^\d{1,2}$/.test(trimmed)) onChange({ ...value, day: Number(trimmed) });
+    else onChange({ ...value, day: 0 });
   };
 
   const handleYearChange = (raw: string) => {
     const trimmed = raw.trim();
-    if (!trimmed) return;
+    if (!trimmed) {setYearText(String(value.year)); return;}
     // Allow typing "44 BC" or "44 до н.э." directly in year field too!
     if (/bc|до/i.test(trimmed)) {
       const parsed = parseSmartDateInput(trimmed);
@@ -83,10 +83,11 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
         return;
       }
     }
-    const num = parseInt(trimmed, 10);
-    if (!Number.isNaN(num)) {
-      onChange({ ...value, year: Math.abs(num) });
-    }
+    const num = Number(trimmed);
+    if (Number.isInteger(num) && num && trimmed !== String(value.year)) {
+      onChange({ ...value, year:Math.abs(num), era:num < 0 ? 'BC':value.era });
+      setYearText(String(Math.abs(num)));
+    } else setYearText(String(value.year));
   };
 
   const handleCalendarPick = (iso: string) => {
@@ -184,8 +185,14 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
           <input
             type="text"
             inputMode="numeric"
-            value={String(value.year)}
-            onChange={(e) => handleYearChange(e.target.value)}
+            value={yearText}
+            onChange={e => setYearText(e.target.value)}
+            onBlur={e => handleYearChange(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || ((e.ctrlKey || e.metaKey) && e.code === 'KeyS')) {
+                e.currentTarget.blur();
+              }
+            }}
             aria-label={`${label} — Год`}
             className="w-full rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-xs font-timeline-mono text-neutral-900 focus:border-blue-500 focus:outline-none"
           />
@@ -207,6 +214,9 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
         </div>
       </div>
 
+      {!validDate(value) && <p className="text-xs text-rose-600" role="alert">
+        {value.day && !value.month ? 'Выберите месяц для указанного дня.' : 'Проверьте дату. Такой даты нет в календаре.'}
+      </p>}
       {smartParsedNote && (
         <p className="text-[11px] font-medium text-emerald-700">{smartParsedNote}</p>
       )}

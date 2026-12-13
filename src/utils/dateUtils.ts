@@ -83,6 +83,22 @@ const MONTH_NAME_MAP: Record<string, number> = {
  * - "Oct 1066", "Апрель 1961"
  */
 export function parseSmartDateInput(raw: string): TimelineDate | null {
+  const date = parseParts(raw);
+  return date && validDate(date) ? date : null;
+}
+
+export function validDate(date: TimelineDate) {
+  if (!Number.isInteger(date.year) || date.year <= 0 || date.year > (date.era === 'BC' ? 1000000 : 100000)) return false;
+  if (date.month == null) return date.day == null;
+  if (!Number.isInteger(date.month) || date.month < 1 || date.month > 12) return false;
+  if (date.day == null) return true;
+  const y = date.era === 'BC' ? 1-date.year : date.year;
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31,leap ? 29 : 28,31,30,31,30,31,31,30,31,30,31];
+  return Number.isInteger(date.day) && date.day > 0 && date.day <= days[date.month-1];
+}
+
+function parseParts(raw: string): TimelineDate | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
@@ -114,16 +130,16 @@ export function parseSmartDateInput(raw: string): TimelineDate | null {
   const isoMatch = working.match(/^(\d{1,6})-(\d{1,2})-(\d{1,2})$/);
   if (isoMatch) {
     const year = parseInt(isoMatch[1], 10);
-    const month = clampInt(parseInt(isoMatch[2], 10), 1, 12);
-    const day = clampInt(parseInt(isoMatch[3], 10), 1, 31);
+    const month = parseInt(isoMatch[2], 10);
+    const day = parseInt(isoMatch[3], 10);
     return { year, month, day, era };
   }
 
   // Slash or dot format: DD/MM/YYYY or DD.MM.YYYY
   const dmyMatch = working.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{1,6})$/);
   if (dmyMatch) {
-    const day = clampInt(parseInt(dmyMatch[1], 10), 1, 31);
-    const month = clampInt(parseInt(dmyMatch[2], 10), 1, 12);
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10);
     const year = parseInt(dmyMatch[3], 10);
     return { year, month, day, era };
   }
@@ -131,7 +147,7 @@ export function parseSmartDateInput(raw: string): TimelineDate | null {
   // Month/Year slash or dot: MM/YYYY or MM.YYYY
   const mySlashMatch = working.match(/^(\d{1,2})[/.](\d{1,6})$/);
   if (mySlashMatch) {
-    const month = clampInt(parseInt(mySlashMatch[1], 10), 1, 12);
+    const month = parseInt(mySlashMatch[1], 10);
     const year = parseInt(mySlashMatch[2], 10);
     return { year, month, day: null, era };
   }
@@ -145,10 +161,10 @@ export function parseSmartDateInput(raw: string): TimelineDate | null {
   if (tokens.length === 3) {
     const t0Num = parseOrdinalNumber(tokens[0]);
     const t1Month = lookupMonth(tokens[1]);
-    const t2Year = parseInt(tokens[2], 10);
+    const t2Year = Number(tokens[2]);
     if (t0Num !== null && t1Month !== null && !Number.isNaN(t2Year)) {
       return {
-        day: clampInt(t0Num, 1, 31),
+        day: t0Num,
         month: t1Month,
         year: Math.abs(t2Year),
         era,
@@ -160,7 +176,7 @@ export function parseSmartDateInput(raw: string): TimelineDate | null {
     const d1 = parseOrdinalNumber(tokens[1]);
     if (m0 !== null && d1 !== null && !Number.isNaN(t2Year)) {
       return {
-        day: clampInt(d1, 1, 31),
+        day: d1,
         month: m0,
         year: Math.abs(t2Year),
         era,
@@ -170,7 +186,7 @@ export function parseSmartDateInput(raw: string): TimelineDate | null {
 
   if (tokens.length === 2) {
     const m0 = lookupMonth(tokens[0]);
-    const y1 = parseInt(tokens[1], 10);
+    const y1 = Number(tokens[1]);
     if (m0 !== null && !Number.isNaN(y1)) {
       return { year: Math.abs(y1), month: m0, day: null, era };
     }
@@ -271,8 +287,8 @@ export function formatDateRange(
  */
 export function formatDecimalYearIndicator(decimalYear: number, visibleSpanYears: number): string {
   const isBC = decimalYear < 0;
-  const absYear = Math.floor(Math.abs(decimalYear));
-  const frac = Math.abs(decimalYear) - absYear;
+  const absYear = Math.abs(Math.floor(decimalYear));
+  const frac = decimalYear - Math.floor(decimalYear);
   const eraSuffix = isBC ? ' до н.э.' : '';
 
   if (visibleSpanYears > 25) {
@@ -282,7 +298,7 @@ export function formatDecimalYearIndicator(decimalYear: number, visibleSpanYears
   const monthIdx = clampInt(Math.floor(frac * 12), 0, 11);
   if (visibleSpanYears <= 1.2) {
     const monthFrac = frac * 12 - monthIdx;
-    const day = clampInt(Math.floor(monthFrac * 30) + 1, 1, 30);
+    const day = clampInt(Math.floor(monthFrac * 31) + 1, 1, 31);
     return `${day} ${RUSSIAN_MONTHS_GEN[monthIdx]} ${absYear}${eraSuffix}`;
   }
 

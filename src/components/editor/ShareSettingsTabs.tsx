@@ -54,6 +54,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [codeDraft, setCodeDraft] = useState(groupCode || 'KLASS2026');
   const [savingCode, setSavingCode] = useState(false);
+  const [rendering, setRendering] = useState(false);
   const [importError, setImportError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -136,9 +137,10 @@ export const ShareTab: React.FC<ShareTabProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as TimelineData;
+      const data = JSON.parse(text);
+      const parsed = data?.timeline ?? data;
       if (!parsed || typeof parsed.title !== 'string' || !Array.isArray(parsed.stories)) {
-        setImportError('Файл не соответствует формату Ленты JSON.');
+        setImportError('Проверьте формат файла проекта Ленты.');
         return;
       }
       onImportJson(parsed);
@@ -153,7 +155,70 @@ export const ShareTab: React.FC<ShareTabProps> = ({
     <div className="space-y-5">
       <div>
         <p className="text-[11px] font-medium text-neutral-500 truncate">{timeline.title}</p>
-        <h3 className="text-lg font-bold text-neutral-950">Доступ и экспорт</h3>
+        <h3 className="text-lg font-bold text-neutral-950">Файлы проекта</h3>
+      </div>
+
+      {/* Print, Export & Import */}
+      <div className="space-y-2 border-t border-neutral-200 pt-4">
+        <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 font-semibold text-white disabled:opacity-45"
+          disabled={rendering || !timeline.stories.length} onClick={async () => {
+            setRendering(true);
+            setImportError('');
+            try {
+              const {exportPoster} = await import('../../utils/exportPoster');
+              const skipped = await exportPoster(timeline);
+              if (skipped) setImportError('PNG готов. Не удалось загрузить изображений по внешним ссылкам — ' + skipped + '.');
+            } catch (error) {
+              setImportError(error instanceof Error ? error.message : 'Не удалось сохранить PNG.');
+            } finally { setRendering(false); }
+          }}>
+          <Download size={17}/>{rendering ? 'Создаём изображение…' : 'Скачать ленту в PNG'}
+        </button>
+        <p className="text-xs text-neutral-400">Все события по категориям, включая скрытые. Для переноса проекта со всеми настройками выберите JSON.</p>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Печать / PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Экспорт CSV
+          </button>
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Экспорт JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!canEditMeta}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-45 disabled:cursor-not-allowed"
+            title={!canEditMeta ? 'Импорт доступен только владельцу шкалы' : undefined}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Импорт JSON
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleFileImport}
+            className="sr-only"
+          />
+        </div>
+        {importError && <p className="text-xs font-medium text-rose-600">{importError}</p>}
       </div>
 
       {/* Direct Link */}
@@ -337,54 +402,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
         />
       </div>
 
-      {/* Print, Export & Import */}
-      <div className="space-y-2 border-t border-neutral-200 pt-4">
-        <span className="block text-xs font-semibold text-neutral-700">Печать и экспорт</span>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            Печать
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            Экспорт CSV
-          </button>
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Экспорт JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!canEditMeta}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-45 disabled:cursor-not-allowed"
-            title={!canEditMeta ? 'Импорт доступен только владельцу шкалы' : undefined}
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Импорт JSON
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            onChange={handleFileImport}
-            className="sr-only"
-          />
-        </div>
-        {importError && <p className="text-xs font-medium text-rose-600">{importError}</p>}
-      </div>
+
     </div>
   );
 };

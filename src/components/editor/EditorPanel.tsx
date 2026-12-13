@@ -1,24 +1,7 @@
 import type { StoryTextField } from '../../utils/storyText';
-import React, { useState } from 'react';
+import React from 'react';
 import type { User } from 'firebase/auth';
-import {
-  AlignJustify,
-  ArrowLeftRight,
-  BarChart3,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Contrast,
-  FileText,
-  FolderOpen,
-  HelpCircle,
-  LayoutGrid,
-  LogIn,
-  LogOut,
-  Share2,
-  SlidersHorizontal,
-  User as UserIcon,
-} from 'lucide-react';
+import { AlignJustify, BarChart3, Contrast, FileText, LayoutGrid, Share2, SlidersHorizontal } from 'lucide-react';
 import type {
   Category,
   EditorTab,
@@ -40,27 +23,20 @@ interface EditorPanelProps {
   isOpen: boolean;
   onToggleOpen: () => void;
   activeTab: EditorTab;
-  onChangeTab: (tab: EditorTab) => void;
   selectedStoryId: string | null;
   onSelectStory: (id: string | null) => void;
   isDirty: boolean;
   isSaving: boolean;
   saveStatusText: string;
-  onSave: () => void;
-  onUndo: () => void;
   user: User | null;
   isOwner: boolean;
   canEditMeta: boolean;
   groupCode: string;
   editors: TimelineEditorMember[];
   onSignIn: () => void;
-  onSignOut: () => void;
-  onOpenMyTimelines: () => void;
-  onOpenAccount: () => void;
-  onOpenHelp: () => void;
-  createRequest: { year: number } | null;
+  createRequest: { year: number; categoryId?: string; span?: number } | null;
   onCreateRequestHandled: () => void;
-  onAddStory: (story: Story) => void;
+  onAddStory: (story: Story | Story[]) => void;
   onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
   onBulkTags: (ids: string[], tags: string[], remove: boolean) => void;
   onBulkStories: (ids: string[], categoryId: string | null) => void;
@@ -82,12 +58,12 @@ interface EditorPanelProps {
 }
 
 const NAV_ITEMS: { id: EditorTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'stories', label: 'Истории', icon: AlignJustify },
+  { id: 'stories', label: 'События', icon: AlignJustify },
   { id: 'details', label: 'Подробности', icon: FileText },
   { id: 'look', label: 'Оформление', icon: Contrast },
   { id: 'categories', label: 'Категории', icon: LayoutGrid },
   { id: 'periods', label: 'Периоды', icon: BarChart3 },
-  { id: 'share', label: 'Доступ', icon: Share2 },
+  { id: 'share', label: 'Экспорт и доступ', icon: Share2 },
   { id: 'settings', label: 'Настройки', icon: SlidersHorizontal },
 ];
 
@@ -96,24 +72,17 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
   isOpen,
   onToggleOpen,
   activeTab,
-  onChangeTab,
   selectedStoryId,
   onSelectStory,
   isDirty,
   isSaving,
   saveStatusText,
-  onSave,
-  onUndo,
   user,
   isOwner,
   canEditMeta,
   groupCode,
   editors,
   onSignIn,
-  onSignOut,
-  onOpenMyTimelines,
-  onOpenAccount,
-  onOpenHelp,
   createRequest,
   onCreateRequestHandled,
   onAddStory,
@@ -141,11 +110,16 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
   return (
     <aside aria-label="Редактор временной шкалы" className="no-print lenta-context-editor">
       <header className="lenta-context-header">
-        <strong>{current?.label || 'Редактор'}</strong>
-        <button type="button" onClick={onToggleOpen} aria-label="Закрыть редактор">×</button>
+        <strong>
+          {current && <current.icon className="size-5" />}
+          {current?.label || 'Редактор'}
+        </strong>
+        <button type="button" onClick={onToggleOpen} aria-label="Закрыть редактор">
+          ×
+        </button>
       </header>
       <div className="lenta-context-body">
-        <div className="flex-1 overflow-y-auto lenta-scroll p-4">
+        <div key={activeTab} className="flex-1 overflow-y-auto lenta-scroll p-5">
           {activeTab === 'stories' && (
             <StoriesTab
               timeline={timeline}
@@ -173,13 +147,9 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
             <LookTab timeline={timeline} canEditMeta={canEditMeta} onUpdateLook={onUpdateLook} />
           )}
 
-          {activeTab === 'categories' && (
-            <CategoriesTab timeline={timeline} onChangeCategories={onChangeCategories} />
-          )}
+          {activeTab === 'categories' && <CategoriesTab timeline={timeline} onChangeCategories={onChangeCategories} />}
 
-          {activeTab === 'periods' && (
-            <PeriodsTab timeline={timeline} onChangePeriods={onChangePeriods} />
-          )}
+          {activeTab === 'periods' && <PeriodsTab timeline={timeline} onChangePeriods={onChangePeriods} />}
 
           {activeTab === 'share' && (
             <ShareTab
@@ -208,7 +178,9 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
           )}
         </div>
 
-        <div className="lenta-context-status" role="status">{isSaving ? 'Сохранение…' : isDirty ? 'Есть несохранённые изменения' : saveStatusText || 'Сохранено'}</div>
+        <div className="lenta-context-status" role="status">
+          {isSaving ? 'Сохранение…' : isDirty ? 'Есть несохранённые изменения' : saveStatusText || 'Сохранено'}
+        </div>
       </div>
     </aside>
   );
