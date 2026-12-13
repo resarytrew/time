@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -41,6 +41,18 @@ export const StoryModal: React.FC<StoryModalProps> = ({
   const mediaList = getSortedMedia(story.media).filter((m) => m.url.trim().length > 0);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [imgError, setImgError] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setActiveMediaIdx(0);
+  }, [story.id]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const activeMedia = mediaList[Math.min(activeMediaIdx, Math.max(0, mediaList.length - 1))];
   const paragraphs = (story.body || '').split(/\n\s*\n/).filter((p) => p.trim().length > 0);

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Code2,
@@ -26,6 +26,7 @@ interface ShareTabProps {
   timeline: TimelineData;
   isSignedIn: boolean;
   isOwner: boolean;
+  canEditMeta: boolean;
   groupCode: string;
   editors: TimelineEditorMember[];
   onToggleGroupEdit: (enabled: boolean) => void;
@@ -33,12 +34,14 @@ interface ShareTabProps {
   onRemoveEditor: (uid: string) => Promise<void>;
   onSignIn: () => void;
   onImportJson: (imported: TimelineData) => void;
+  onRefreshFromCloud: () => Promise<void>;
 }
 
 export const ShareTab: React.FC<ShareTabProps> = ({
   timeline,
   isSignedIn,
   isOwner,
+  canEditMeta,
   groupCode,
   editors,
   onToggleGroupEdit,
@@ -46,6 +49,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   onRemoveEditor,
   onSignIn,
   onImportJson,
+  onRefreshFromCloud,
 }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [codeDraft, setCodeDraft] = useState(groupCode || 'KLASS2026');
@@ -53,7 +57,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   const [importError, setImportError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (groupCode) setCodeDraft(groupCode);
   }, [groupCode]);
 
@@ -63,6 +67,9 @@ export const ShareTab: React.FC<ShareTabProps> = ({
       : 'https://lenta.app/';
   const shareUrl = `${baseUrl}?timeline=${encodeURIComponent(timeline.id)}`;
   const embedCode = `<iframe src="${shareUrl}&embed=1" width="100%" height="620" style="border:0;border-radius:8px;" allowfullscreen title="${timeline.title.replace(/"/g, '&quot;')}"></iframe>`;
+  const isLocalOnlyTimeline = Boolean(
+    timeline.isDemo || timeline.ownerId === 'guest' || timeline.ownerId === 'demo'
+  );
 
   const copyText = async (text: string, key: string) => {
     try {
@@ -70,8 +77,21 @@ export const ShareTab: React.FC<ShareTabProps> = ({
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1800);
+      // Fallback for environments where Clipboard API is unavailable.
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        setCopiedKey(key);
+        setTimeout(() => setCopiedKey(null), 1800);
+      } catch {
+        setCopiedKey(null);
+      }
     }
   };
 
@@ -88,8 +108,14 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   };
 
   const handleExportJson = () => {
+    const payload = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      app: 'lenta',
+      timeline,
+    };
     downloadFile(
-      JSON.stringify(timeline, null, 2),
+      JSON.stringify(payload, null, 2),
       `${timeline.title.replace(/[^\wа-яА-ЯёЁ-]+/g, '_') || 'lenta'}.json`,
       'application/json;charset=utf-8'
     );
@@ -153,6 +179,45 @@ export const ShareTab: React.FC<ShareTabProps> = ({
             {copiedKey === 'link' ? 'Готово' : 'Копировать'}
           </button>
         </div>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            readOnly
+            value={timeline.id}
+            aria-label="ID временной шкалы"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[11px] font-timeline-mono text-neutral-500"
+          />
+          <button
+            type="button"
+            onClick={() => copyText(timeline.id, 'id')}
+            className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-50 whitespace-nowrap"
+            title="Скопировать ID шкалы (нужен для группового редактирования)"
+          >
+            {copiedKey === 'id' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedKey === 'id' ? 'Готово' : 'ID'}
+          </button>
+        </div>
+        {isLocalOnlyTimeline && !timeline.isDemo && (
+          <p className="text-[11px] leading-relaxed text-amber-700">
+            Эта шкала сейчас сохранена только в этом браузере. Войдите и нажмите «Сохранить», чтобы получить облачную ссылку для других.
+          </p>
+        )}
+        {timeline.isDemo && (
+          <p className="text-[11px] leading-relaxed text-neutral-500">
+            Это демо-шкала. Ссылка откроет демо-версию. Чтобы поделиться своей шкалой, сохраните её как отдельную.
+          </p>
+        )}
+        {!isLocalOnlyTimeline && isSignedIn && (
+          <button
+            type="button"
+            onClick={() => {
+              void onRefreshFromCloud();
+            }}
+            className="inline-flex items-center justify-center rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+          >
+            Обновить из облака
+          </button>
+        )}
       </div>
 
       {/* Group Editing (Classroom / Team collaboration!) */}
@@ -196,14 +261,14 @@ export const ShareTab: React.FC<ShareTabProps> = ({
                   type="text"
                   value={codeDraft}
                   onChange={(e) => setCodeDraft(e.target.value)}
-                  placeholder="Код доступа (от 4 символов)"
+                  placeholder="Код доступа (минимум 6 символов)"
                   aria-label="Секретный код группового редактирования"
                   className="w-full rounded-md border border-neutral-300 bg-white py-1.5 pr-2.5 pl-8 text-xs font-timeline-mono text-neutral-900"
                 />
               </div>
               <button
                 type="button"
-                disabled={savingCode || codeDraft.trim().length < 4}
+                disabled={savingCode || codeDraft.trim().length < 6}
                 onClick={async () => {
                   setSavingCode(true);
                   try {
@@ -217,6 +282,9 @@ export const ShareTab: React.FC<ShareTabProps> = ({
                 {savingCode ? '...' : 'Сохранить код'}
               </button>
             </div>
+            <p className="text-[11px] text-neutral-500">
+              Передайте участникам ID шкалы и этот код. Для безопасности используйте неочевидный код и меняйте его при необходимости.
+            </p>
 
             {editors.length > 0 && (
               <div className="space-y-1.5 pt-1">
@@ -300,7 +368,9 @@ export const ShareTab: React.FC<ShareTabProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+            disabled={!canEditMeta}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-45 disabled:cursor-not-allowed"
+            title={!canEditMeta ? 'Импорт доступен только владельцу шкалы' : undefined}
           >
             <Upload className="h-3.5 w-3.5" />
             Импорт JSON
@@ -321,17 +391,25 @@ export const ShareTab: React.FC<ShareTabProps> = ({
 
 interface SettingsTabProps {
   timeline: TimelineData;
+  canEditMeta: boolean;
   onUpdateSettings: (patch: Partial<TimelineSettings>) => void;
   onUpdatePrivacy: (privacy: PrivacyMode) => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   timeline,
+  canEditMeta,
   onUpdateSettings,
   onUpdatePrivacy,
 }) => {
   return (
     <div className="space-y-5">
+      {!canEditMeta && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+          Только владелец шкалы может менять настройки доступа и отображения.
+        </div>
+      )}
+      <fieldset disabled={!canEditMeta} className="space-y-5 disabled:opacity-75">
       <div>
         <p className="text-[11px] font-medium text-neutral-500 truncate">{timeline.title}</p>
         <h3 className="text-lg font-bold text-neutral-950">Настройки</h3>
@@ -436,6 +514,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </label>
         ))}
       </div>
+      </fieldset>
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -34,6 +34,22 @@ export interface FirestoreErrorInfo {
   };
 }
 
+function toUserMessage(operationType: OperationType): string {
+  switch (operationType) {
+    case OperationType.GET:
+    case OperationType.LIST:
+      return 'Не удалось загрузить данные. Проверьте доступ и подключение к интернету.';
+    case OperationType.CREATE:
+    case OperationType.UPDATE:
+    case OperationType.WRITE:
+      return 'Не удалось сохранить изменения. Проверьте права доступа и подключение к интернету.';
+    case OperationType.DELETE:
+      return 'Не удалось удалить данные. Проверьте права доступа и подключение к интернету.';
+    default:
+      return 'Произошла ошибка при обращении к облачному хранилищу.';
+  }
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -57,17 +73,7 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const wrapped = new Error(toUserMessage(operationType), { cause: error instanceof Error ? error : undefined });
+  (wrapped as Error & { firestoreInfo?: FirestoreErrorInfo }).firestoreInfo = errInfo;
+  throw wrapped;
 }
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();

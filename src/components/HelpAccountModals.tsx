@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -18,6 +18,14 @@ import { formatDateRange } from '../utils/dateUtils';
 
 export const HelpFaqModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [openId, setOpenId] = useState<string>(FAQ_ITEMS[0].id);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   return (
     <div
@@ -112,6 +120,15 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [joinMsg, setJoinMsg] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -250,7 +267,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                     >
                       <p className="text-sm font-bold text-neutral-900 truncate">{tl.title}</p>
                       <p className="text-xs text-neutral-500 font-timeline-mono mt-0.5">
-                        {tl.startYear} — {tl.endYear} · {tl.isDemo ? 'Демо-шкала' : 'Ваша шкала'}
+                        {tl.startYear} — {tl.endYear} · {tl.isDemo ? 'Демо-шкала' : (tl.ownerId === 'guest' ? 'Локальная шкала' : 'Ваша шкала')}
                       </p>
                     </button>
 
@@ -259,14 +276,36 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                         <span className="text-xs font-semibold text-blue-700">Открыта</span>
                       )}
                       {!tl.isDemo && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteTimeline(tl.id)}
-                          aria-label={`Удалить шкалу ${tl.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        confirmDeleteId === tl.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteTimeline(tl.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="rounded-md bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            >
+                              Удалить
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-50"
+                            >
+                              Отмена
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(tl.id)}
+                            aria-label={`Удалить шкалу ${tl.title}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
@@ -330,7 +369,16 @@ export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
   onSaveAndContinue,
   onDiscardAndContinue,
   onCancel,
-}) => (
+}) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onCancel]);
+
+  return (
   <div
     role="dialog"
     aria-modal="true"
@@ -373,7 +421,8 @@ export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
       </div>
     </div>
   </div>
-);
+  );
+};
 
 export const PrintView: React.FC<{ timeline: TimelineData }> = ({ timeline }) => {
   const sorted = [...timeline.stories].sort((a, b) => a.sortKey - b.sortKey);

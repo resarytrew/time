@@ -11,14 +11,21 @@ import { ImagePickerPopover } from './ImagePickerPopover';
 
 interface DetailsTabProps {
   timeline: TimelineData;
+  canEditMeta: boolean;
   onUpdateTimeline: (patch: Partial<TimelineData>) => void;
 }
 
-export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, onUpdateTimeline }) => {
+export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, canEditMeta, onUpdateTimeline }) => {
   const [showPicker, setShowPicker] = useState(false);
 
   return (
     <div className="space-y-4">
+      {!canEditMeta && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+          Только владелец шкалы может менять название, описание, диапазон и другие настройки шкалы. Вы можете редактировать истории, категории и периоды (если доступ разрешён).
+        </div>
+      )}
+      <fieldset disabled={!canEditMeta} className="space-y-4 disabled:opacity-75">
       <div>
         <p className="text-[11px] font-medium text-neutral-500 truncate">{timeline.title}</p>
         <h3 className="text-lg font-bold text-neutral-950">Подробности</h3>
@@ -140,6 +147,8 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, onUpdateTimeli
         </p>
       </div>
 
+      </fieldset>
+
       {showPicker && (
         <ImagePickerPopover
           onSelect={(url) => onUpdateTimeline({ introImage: url })}
@@ -152,14 +161,21 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, onUpdateTimeli
 
 interface LookTabProps {
   timeline: TimelineData;
+  canEditMeta: boolean;
   onUpdateLook: (patch: Partial<TimelineLook>) => void;
 }
 
-export const LookTab: React.FC<LookTabProps> = ({ timeline, onUpdateLook }) => {
+export const LookTab: React.FC<LookTabProps> = ({ timeline, canEditMeta, onUpdateLook }) => {
   const [showBgPicker, setShowBgPicker] = useState(false);
 
   return (
     <div className="space-y-5">
+      {!canEditMeta && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+          Только владелец шкалы может менять оформление. Изменения темы/масштаба в режиме просмотра не сохраняются в настройках шкалы.
+        </div>
+      )}
+      <fieldset disabled={!canEditMeta} className="space-y-5 disabled:opacity-75">
       <div>
         <p className="text-[11px] font-medium text-neutral-500 truncate">{timeline.title}</p>
         <h3 className="text-lg font-bold text-neutral-950">Оформление</h3>
@@ -384,6 +400,8 @@ export const LookTab: React.FC<LookTabProps> = ({ timeline, onUpdateLook }) => {
           />
         </div>
       </div>
+
+      </fieldset>
 
       {showBgPicker && (
         <ImagePickerPopover
