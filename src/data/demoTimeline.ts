@@ -132,12 +132,12 @@ export function createDemoTimeline(): TimelineData {
     isDemo: true,
     look: {
       viewMode: '2d',
-      layout: 'standard',
+      layout: 'categories',
       backgroundColor: '#563e73',
       backgroundImage: '',
       primaryColor: '#a478db',
       spacing: 'normal',
-      zoom: 28,
+      zoom: 1,
       panel3dAngle: 56,
       panel3dDepth: 1,
     },
@@ -219,6 +219,7 @@ export function createDemoTimeline(): TimelineData {
         endDate: null,
         sortKey: dateToDecimalYear({ year: 1961, month: 4, day: 12, era: 'AD', hour: 9, minute: 7 }),
         categoryId: 'cat_manned',
+        groupName: 'Первые пилотируемые миссии',
         tags: ['гагарин', 'восток-1', 'пилотируемый'],
         link: 'https://ru.wikipedia.org/wiki/Восток-1',
         media: [
@@ -251,6 +252,7 @@ export function createDemoTimeline(): TimelineData {
         endDate: null,
         sortKey: dateToDecimalYear({ year: 1965, month: 3, day: 18, era: 'AD' }),
         categoryId: 'cat_manned',
+        groupName: 'Первые пилотируемые миссии',
         tags: ['леонов', 'восход-2', 'открытый космос'],
         link: 'https://ru.wikipedia.org/wiki/Восход-2',
         media: [

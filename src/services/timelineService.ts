@@ -1,3 +1,4 @@
+import { normalizeStoryGroup } from '../utils/storyGroups';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -83,6 +84,7 @@ function sanitizeStoryPayload(story: Story, timelineId: string, authorId: string
     endDate: story.endDate ?? null,
     sortKey: Number.isFinite(story.sortKey) ? story.sortKey : 0,
     categoryId: clampStr(story.categoryId, 128),
+    ...(story.groupName !== undefined ? { groupName: normalizeStoryGroup(story.groupName) } : {}),
     tags: (story.tags || []).slice(0, 15).map((t) => clampStr(t, 40)).filter(Boolean),
     link: clampStr(story.link, 1000),
     media: (story.media || []).slice(0, 12).map((m) => ({
@@ -228,6 +230,7 @@ export async function fetchTimelineWithStories(timelineId: string): Promise<Time
         endDate: s.endDate ?? null,
         sortKey: s.sortKey,
         categoryId: s.categoryId,
+        ...(typeof s.groupName === 'string' ? { groupName: normalizeStoryGroup(s.groupName) } : {}),
         tags: s.tags || [],
         link: s.link || '',
         media: s.media || [],
@@ -361,6 +364,7 @@ export async function saveTimelineToFirestore(
           endDate: payload.endDate,
           sortKey: payload.sortKey,
           categoryId: payload.categoryId,
+          ...(payload.groupName !== undefined || prev.groupName ? { groupName: payload.groupName ?? '' } : {}),
           tags: payload.tags,
           link: payload.link,
           media: payload.media,

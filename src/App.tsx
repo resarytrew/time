@@ -1,4 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { replaceStoryText } from './utils/storyText';
+import { applyStoryTags } from './utils/storyTags';
+import { groupCategoryStories, normalizeStoryGroup } from './utils/storyGroups';
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { Check, Download, Layers, Menu, Pencil, Play, Plus, Redo2, Undo2 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AboutModal } from './components/AboutModal';
 import { EditorPanel } from './components/editor/EditorPanel';
@@ -38,10 +42,12 @@ import type {
   TimelineLook,
   TimelineSettings,
 } from './types/timeline';
+import { editHistory } from './utils/editHistory';
 import { dateToDecimalYear } from './utils/dateUtils';
 
 function computeInitialCenterYear(tl: TimelineData): number {
   const sorted = [...tl.stories].sort((a, b) => a.sortKey - b.sortKey);
+  if (tl.isDemo && tl.look.layout === 'categories') return (tl.startYear + tl.endYear) / 2;
   if (tl.opensAt === 'first' && sorted.length > 0) {
     return sorted[0].sortKey + Math.min(5.2, (tl.endYear - tl.startYear) * 0.085);
   }
@@ -164,6 +170,7 @@ function sanitizeImportedTimeline(
         endDate,
         sortKey,
         categoryId: safeCategoryIds.has(ss.categoryId) ? ss.categoryId : fallbackCategoryId,
+        ...(safeCategoryIds.has(ss.categoryId) && normalizeStoryGroup(ss.groupName) ? { groupName: normalizeStoryGroup(ss.groupName) } : {}),
         tags: Array.isArray(ss.tags) ? ss.tags.slice(0, 15).map((t) => clampStr(t, 40)).filter(Boolean) : [],
         link: clampStr(ss.link, 1000),
         media,
@@ -234,7 +241,11 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
 
   const [savedTimeline, setSavedTimeline] = useState<TimelineData>(initialDemo);
-  const [draftTimeline, setDraftTimeline] = useState<TimelineData>(initialDemo);
+  const [history, dispatchDraft] = useReducer(editHistory<TimelineData>, { past: [], current: initialDemo, future: [] });
+  const draftTimeline = history.current;
+  const setDraftTimeline = useCallback((value: TimelineData | ((prev: TimelineData) => TimelineData)) => {
+    dispatchDraft(typeof value === 'function' ? { type: 'edit', update: value } : { type: 'reset', value });
+  }, []);
   const [centerYear, setCenterYear] = useState<number>(() =>
     computeInitialCenterYear(initialDemo)
   );
@@ -245,9 +256,8 @@ export default function App() {
     return hasDemo ? locals : [createDemoTimeline(), ...locals];
   });
 
-  const [editorOpen, setEditorOpen] = useState<boolean>(
-    () => !isEmbedMode && (typeof window === 'undefined' || window.innerWidth >= 768)
-  );
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [createRequest, setCreateRequest] = useState<{ year: number } | null>(null);
   const [activeTab, setActiveTab] = useState<EditorTab>('stories');
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [modalStoryId, setModalStoryId] = useState<string | null>(null);
@@ -483,6 +493,7 @@ export default function App() {
         // Guest mode: persist cleanly to localStorage
         saveLocalTimeline(draftTimeline);
         setSavedTimeline(draftTimeline);
+        setDraftTimeline(draftTimeline);
         setLastSyncedAtMs(null);
         setSaveStatusText('Сохранено локально');
         showToast('Изменения сохранены в этом браузере');
@@ -803,12 +814,43 @@ export default function App() {
       showToast('Файл не соответствует формату Ленты JSON.');
       return;
     }
-    setDraftTimeline(sanitized);
+    setDraftTimeline(() => sanitized);
     setCenterYear(computeInitialCenterYear(sanitized));
     setSelectedStoryId(null);
     setModalStoryId(null);
     showToast('Данные шкалы импортированы. Нажмите «Сохранить» для фиксации.');
   };
+
+  const changeHistory = useCallback((type: 'undo' | 'redo') => {
+    if (!canEdit || isSaving) return;
+    dispatchDraft({ type });
+  }, [canEdit, isSaving]);
+
+  useEffect(() => {
+    if (!canEdit || isSaving) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
+      const key = event.key.toLowerCase();
+      const type = key === 'y' || (key === 'z' && event.shiftKey) ? 'redo' : key === 'z' ? 'undo' : null;
+      if (!type) return;
+      event.preventDefault();
+      changeHistory(type);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canEdit, isSaving, changeHistory]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    const onSaveKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      if (!event.repeat && isDirty && !isSaving) void handleSave();
+    };
+    window.addEventListener('keydown', onSaveKey);
+    return () => window.removeEventListener('keydown', onSaveKey);
+  });
 
   // Story modal navigation
   const sortedStories = useMemo(
@@ -823,12 +865,11 @@ export default function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0e0c14]">
       {/* TOP BAR (Sleek 3-Zone Contract matching reference screenshot) */}
-      <header className="no-print z-40 flex h-10 shrink-0 items-center justify-between gap-8 border-b border-white/10 bg-[#08070b] px-4 text-white">
+      <header className="no-print z-40 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[#23364e] bg-[#091626] px-3 py-2 text-white">
         {/* Zone 1: Brand Wordmark + Active Timeline Name */}
         <div className="flex min-w-0 items-center gap-3">
-          <span className="text-base font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
-            Лента
-          </span>
+          <button type="button" onClick={() => setTimelinesModalMode('timelines')} aria-label="Мои ленты" className="text-slate-300 hover:text-white"><Menu size={18} /></button>
+          <span className="flex shrink-0 items-center gap-1 text-base font-extrabold uppercase tracking-tight"><Layers size={21} className="text-sky-500" />Лента</span>
           <span className="h-3.5 w-px bg-white/20 shrink-0" aria-hidden="true" />
           <span className="truncate text-xs font-medium text-neutral-300">
             {draftTimeline.title}
@@ -860,6 +901,15 @@ export default function App() {
           </button>
         </nav>
 
+        {canEdit && <div className="studio-actions" aria-label="Команды редактора">
+          <button type="button" title="Отменить (Ctrl/⌘+Z)" aria-label="Отменить правку" disabled={isSaving || !history.past.length} onClick={() => changeHistory('undo')}><Undo2 size={15} /></button>
+          <button type="button" title="Повторить (Ctrl/⌘+Shift+Z)" aria-label="Повторить правку" disabled={isSaving || !history.future.length} onClick={() => changeHistory('redo')}><Redo2 size={15} /></button>
+          <button type="button" onClick={() => { setActiveTab('stories'); setEditorOpen(true); setCreateRequest({ year: centerYear }); }}><Plus size={15} /> Событие</button>
+          <button type="button" onClick={() => { setActiveTab('share'); setEditorOpen(true); }}><Download size={14} /> Экспорт</button>
+          <button type="button" aria-pressed={editorOpen} onClick={() => setEditorOpen(!editorOpen)}>{editorOpen ? <Play size={14} /> : <Pencil size={14} />} {editorOpen ? 'Просмотр' : 'Редактор'}</button>
+          <button type="button" className="studio-save" title="Сохранить (Ctrl/⌘+S)" disabled={!isDirty || isSaving} onClick={() => void handleSave()}><Check size={16} /> {isSaving ? 'Сохраняем…' : 'Сохранить'}</button>
+        </div>}
+
         {/* Zone 3: Single Primary Account Action */}
         <div className="flex items-center shrink-0">
           {user ? (
@@ -890,10 +940,10 @@ export default function App() {
           onCenterYearChange={setCenterYear}
           onZoomChange={(zoom) => {
             if (canEditTimelineMeta) {
-              handleUpdateLook({ zoom });
+              dispatchDraft({ type: 'view', update: (prev) => ({ ...prev, look: { ...prev.look, zoom } }) });
             } else {
               // View-only/local preference: don't create fake "unsaved" meta changes.
-              setDraftTimeline((prev) => ({ ...prev, look: { ...prev.look, zoom } }));
+              dispatchDraft({ type: 'view', update: (prev) => ({ ...prev, look: { ...prev.look, zoom } }) });
               setSavedTimeline((prev) => ({ ...prev, look: { ...prev.look, zoom } }));
             }
           }}
@@ -902,7 +952,7 @@ export default function App() {
             if (canEditTimelineMeta) {
               handleUpdateLook({ viewMode: nextMode });
             } else {
-              setDraftTimeline((prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }));
+              dispatchDraft({ type: 'view', update: (prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }) });
               setSavedTimeline((prev) => ({ ...prev, look: { ...prev.look, viewMode: nextMode } }));
             }
           }}
@@ -945,8 +995,43 @@ export default function App() {
             onOpenMyTimelines={() => setTimelinesModalMode('timelines')}
             onOpenAccount={() => setTimelinesModalMode('account')}
             onOpenHelp={() => setShowHelp(true)}
+            createRequest={createRequest}
+            onCreateRequestHandled={() => setCreateRequest(null)}
             onAddStory={handleAddStory}
             onUpdateStory={handleUpdateStory}
+            onReplaceStoryText={(ids, field, find, replacement) => {
+              if (!canEdit || !ids.length || !find.trim()) return;
+              const selected = new Set(ids);
+              setDraftTimeline((prev) => ({ ...prev, stories: prev.stories.map((story) =>
+                selected.has(story.id) ? replaceStoryText(story, field, find, replacement) : story) }));
+            }}
+            onBulkTags={(ids, tags, remove) => {
+              if (!canEdit || !ids.length || !tags.length) return;
+              const selected = new Set(ids);
+              setDraftTimeline((prev) => {
+                let changed = false;
+                const stories = prev.stories.map((story) => {
+                  if (!selected.has(story.id)) return story;
+                  const next = applyStoryTags(story.tags, tags, remove);
+                  if (next.length === story.tags.length && next.every((tag, i) => tag === story.tags[i])) return story;
+                  changed = true;
+                  return { ...story, tags: next };
+                });
+                return changed ? { ...prev, stories } : prev;
+              });
+            }}
+            onBulkStories={(ids, categoryId) => {
+              if (!canEdit || !ids.length || (categoryId && !draftTimeline.categories.some((category) => category.id === categoryId))) return;
+              const selected = new Set(ids);
+              setDraftTimeline((prev) => ({ ...prev, stories: categoryId === null
+                ? prev.stories.filter((story) => !selected.has(story.id))
+                : prev.stories.map((story) => selected.has(story.id) && story.categoryId !== categoryId
+                  ? { ...story, categoryId, ...(story.groupName ? { groupName: '' } : {}) } : story) }));
+            }}
+            onGroupStories={(categoryId, ids, name, removed = []) => {
+              if (!canEdit || !draftTimeline.categories.some((category) => category.id === categoryId)) return;
+              setDraftTimeline((prev) => ({ ...prev, stories: groupCategoryStories(groupCategoryStories(prev.stories, categoryId, new Set(removed), ''), categoryId, new Set(ids), name) }));
+            }}
             onDeleteStory={handleDeleteStory}
             onFocusStoryDate={(y) => setCenterYear(y)}
             onUpdateTimeline={handleUpdateTimeline}

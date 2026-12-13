@@ -1,8 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import { replaceStoryText, type StoryTextField } from '../../utils/storyText';
+import { parseStoryTags } from '../../utils/storyTags';
+import { normalizeStoryGroup } from '../../utils/storyGroups';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Folder,
   Film,
   Image as ImageIcon,
   Music,
@@ -21,11 +26,29 @@ import { dateToDecimalYear, formatTimelineDate } from '../../utils/dateUtils';
 import { DateFieldGroup } from './DateFieldGroup';
 import { ImagePickerPopover } from './ImagePickerPopover';
 
+function textExcerpt(text: string, position: number, length: number): string {
+  const start = Math.max(0, position - 35);
+  const end = Math.min(text.length, position + Math.min(length, 60) + 45);
+  return `${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+}
+
+const reviewChecks = [
+  { id: 'intro', label: 'Без краткого описания', missing: (story: Story) => !story.intro.trim() },
+  { id: 'image', label: 'Без изображения', missing: (story: Story) => !story.media.some((item) => item.type === 'image' && item.url.trim()) },
+  { id: 'source', label: 'Без ссылки на источник', missing: (story: Story) => !story.link.trim() },
+] as const;
+
 interface StoriesTabProps {
   timeline: TimelineData;
   selectedStoryId: string | null;
   onSelectStory: (storyId: string | null) => void;
+  createRequest: { year: number } | null;
+  onCreateRequestHandled: () => void;
   onAddStory: (story: Story) => void;
+  onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
+  onBulkTags: (ids: string[], tags: string[], remove: boolean) => void;
+  onBulkStories: (ids: string[], categoryId: string | null) => void;
+  onGroupStories: (categoryId: string, ids: string[], name: string, removed?: string[]) => void;
   onUpdateStory: (story: Story) => void;
   onDeleteStory: (storyId: string) => void;
   onFocusStoryDate: (decimalYear: number) => void;
@@ -36,15 +59,39 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
   timeline,
   selectedStoryId,
   onSelectStory,
+  createRequest,
+  onCreateRequestHandled,
   onAddStory,
+  onReplaceStoryText,
+  onBulkTags,
+  onBulkStories,
+  onGroupStories,
   onUpdateStory,
   onDeleteStory,
   onFocusStoryDate,
   currentUserId,
 }) => {
+  const [groupDraft, setGroupDraft] = useState<{ storyId: string; name: string; ids: string[] } | null>(null);
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<string | null>(null);
+  const [newestFirst, setNewestFirst] = useState(false);
+  const [bulk, setBulk] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [textField, setTextField] = useState<StoryTextField>('title');
+  const [findText, setFindText] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [replaceStatus, setReplaceStatus] = useState('');
+  const [bulkTags, setBulkTags] = useState('');
+  const [bulkCategory, setBulkCategory] = useState<string | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const newTitleRef = useRef<HTMLInputElement>(null);
+  const [lastAddedTitle, setLastAddedTitle] = useState('');
   const [newTitle, setNewTitle] = useState('');
+  const [newCategory, setNewCategory] = useState('');
   const [newDate, setNewDate] = useState<TimelineDate>({
     year: Math.round((timeline.startYear + timeline.endYear) / 2),
     month: null,
@@ -56,21 +103,52 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
   const [galleryTargetMediaId, setGalleryTargetMediaId] = useState<string | null>(null);
   const [focusedIndex, setFocusedIndex] = useState(0);
 
+  useEffect(() => {
+    if (!createRequest) return;
+    const year = Math.round(createRequest.year);
+    setIsCreating(true);
+    setCreateError('');
+    setLastAddedTitle('');
+    setNewTitle('');
+    setNewCategory('');
+    setNewDate({ year: Math.max(1, Math.abs(year)), era: year < 0 ? 'BC' : 'AD' });
+    onSelectStory(null);
+    onCreateRequestHandled();
+  }, [createRequest, onSelectStory, onCreateRequestHandled]);
+
   const sortedStories = useMemo(
     () => [...timeline.stories].sort((a, b) => a.sortKey - b.sortKey),
     [timeline.stories]
   );
 
-  const filteredStories = useMemo(() => {
+  const baseStories = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return sortedStories;
-    return sortedStories.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        String(s.startDate.year).includes(q) ||
-        s.intro.toLowerCase().includes(q)
+    const matching = sortedStories.filter((story) =>
+      (categoryFilter === null || (categoryFilter === ''
+        ? !timeline.categories.some((category) => category.id === story.categoryId)
+        : story.categoryId === categoryFilter)) &&
+      (!q || [story.title, String(story.startDate.year), story.intro, story.groupName || '', ...story.tags]
+        .some((value) => value.toLowerCase().includes(q)))
     );
-  }, [sortedStories, search]);
+    return newestFirst ? matching.reverse() : matching;
+  }, [sortedStories, search, newestFirst, categoryFilter, timeline.categories]);
+
+  const activeCheck = reviewChecks.find((check) => check.id === reviewFilter);
+  const filteredStories = activeCheck ? baseStories.filter(activeCheck.missing) : baseStories;
+
+  const selectedVisible = filteredStories.filter((story) => picked.includes(story.id)).map((story) => story.id);
+  const clearSelection = () => { setPicked([]); setConfirmBulkDelete(false); };
+
+  const replacementPreview = useMemo(() => {
+    if (!bulk || !replaceOpen || !findText.trim() || findText === replacement) return [];
+    const selected = new Set(picked);
+    return filteredStories.flatMap((story) => {
+      if (!selected.has(story.id) || !story[textField].includes(findText)) return [];
+      const updated = replaceStoryText(story, textField, findText, replacement);
+      return [{ story, updated, blocked: updated === story }];
+    });
+  }, [bulk, replaceOpen, findText, replacement, picked, filteredStories, textField]);
+  const replaceCount = replacementPreview.filter(({ blocked }) => !blocked).length;
 
   const activeStory = useMemo(
     () => sortedStories.find((s) => s.id === selectedStoryId) ?? null,
@@ -84,18 +162,18 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
   const handleOpenCreateForm = () => {
     setIsCreating(true);
     setCreateError('');
+    setLastAddedTitle('');
     setNewTitle('');
-    setNewDate({
-      year: Math.round((timeline.startYear + timeline.endYear) / 2),
-      month: null,
-      day: null,
-      era: 'AD',
+    const year = Math.round((timeline.startYear + timeline.endYear) / 2);
+    setNewCategory(activeStory?.categoryId || categoryFilter || '');
+    setNewDate(activeStory ? { ...activeStory.startDate, formatOverride: null } : {
+      year: Math.max(1, Math.abs(year)),
+      era: year < 0 ? 'BC' : 'AD',
     });
     onSelectStory(null);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const createStory = (continueAdding: boolean) => {
     if (!newTitle.trim()) {
       setCreateError('Введите заголовок истории.');
       return;
@@ -111,20 +189,26 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
       startDate: { ...newDate },
       endDate: null,
       sortKey,
-      categoryId: timeline.categories[0]?.id ?? '',
+      categoryId: timeline.categories.some((category) => category.id === newCategory) ? newCategory : '',
       tags: [],
       link: '',
       media: [],
     };
     onAddStory(story);
     onFocusStoryDate(sortKey);
-    setIsCreating(false);
     setNewTitle('');
+    if (continueAdding) {
+      setLastAddedTitle(story.title);
+      newTitleRef.current?.focus();
+      return;
+    }
+    setLastAddedTitle('');
+    setIsCreating(false);
     onSelectStory(story.id);
   };
 
   const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (filteredStories.length === 0) return;
+    if (bulk || filteredStories.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setFocusedIndex((prev) => Math.min(filteredStories.length - 1, prev + 1));
@@ -159,13 +243,15 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
 
         <h3 className="text-lg font-bold text-neutral-900">Добавить историю</h3>
 
-        <form onSubmit={handleCreateSubmit} className="space-y-4">
+        <form onSubmit={(event) => { event.preventDefault(); createStory(false); }} className="space-y-4">
+          {lastAddedTitle && <p role="status" className="rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">Добавлено: «{lastAddedTitle}». Дата и категория сохранены для следующего события.</p>}
           <div>
             <label htmlFor="new-story-title" className="block text-xs font-semibold text-neutral-700 mb-1">
               Заголовок истории *
             </label>
             <input
               id="new-story-title"
+              ref={newTitleRef}
               type="text"
               value={newTitle}
               onChange={(e) => {
@@ -185,11 +271,23 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             onChange={setNewDate}
           />
 
+          {timeline.categories.length > 0 && <div>
+            <label htmlFor="new-story-category" className="mb-1 block text-xs font-semibold text-neutral-700">Категория</label>
+            <select id="new-story-category" value={newCategory} onChange={(e) => setNewCategory(e.target.value)}
+              className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900">
+              <option value="">Без категории</option>
+              {timeline.categories.map((category) => <option key={category.id} value={category.id}>{category.title}</option>)}
+            </select>
+          </div>}
+
           <button
             type="submit"
             className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors"
           >
             Добавить на временную шкалу
+          </button>
+          <button type="button" onClick={() => createStory(true)} className="w-full rounded-lg border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+            Добавить и создать ещё
           </button>
         </form>
       </div>
@@ -198,6 +296,23 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
 
   // --- EDIT EXISTING STORY VIEW ---
   if (activeStory) {
+    const duplicateStory = () => {
+      const suffix = ' (копия)';
+      const copy: Story = {
+        ...activeStory,
+        id: `st_${crypto.randomUUID()}`,
+        title: `${activeStory.title.slice(0, 200 - suffix.length)}${suffix}`,
+        authorId: currentUserId,
+        startDate: { ...activeStory.startDate },
+        endDate: activeStory.endDate ? { ...activeStory.endDate } : null,
+        tags: [...activeStory.tags],
+        media: activeStory.media.map((item) => ({ ...item, id: `m_${crypto.randomUUID()}` })),
+      };
+      onAddStory(copy);
+      onSelectStory(copy.id);
+      onFocusStoryDate(copy.sortKey);
+    };
+
     const updateField = (patch: Partial<Story>) => {
       const next: Story = { ...activeStory, ...patch };
       next.sortKey = dateToDecimalYear(next.startDate);
@@ -283,6 +398,39 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
             </button>
           </div>
         </div>
+
+        <button type="button" onClick={duplicateStory} className="inline-flex items-center gap-1.5 self-start rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100">
+          <Copy size={14} /> Дублировать событие
+        </button>
+
+        {timeline.categories.some((category) => category.id === activeStory.categoryId) && <div className="rounded-lg border border-neutral-200 p-3 text-xs text-neutral-800">
+          <button type="button" className="inline-flex items-center gap-2 font-semibold text-blue-700" aria-expanded={groupDraft?.storyId === activeStory.id} onClick={() => {
+            const name = activeStory.groupName || '';
+            setGroupDraft(groupDraft?.storyId === activeStory.id ? null : { storyId: activeStory.id, name,
+              ids: name ? sortedStories.filter((story) => story.categoryId === activeStory.categoryId && story.groupName === name).map((story) => story.id) : [activeStory.id] });
+          }}><Folder size={15} /> {activeStory.groupName || 'Объединить в группу'}</button>
+          {groupDraft?.storyId === activeStory.id && <div className="mt-2 space-y-2">
+            <label className="block font-semibold">Название группы
+              <input value={groupDraft.name} maxLength={80} onChange={(e) => setGroupDraft({ ...groupDraft, name: e.target.value })}
+                placeholder="Например: Северная война" className="mt-1 w-full rounded border border-neutral-300 px-2 py-1.5" />
+            </label>
+            <p>Выберите события из этой категории. События из другой группы будут перенесены.</p>
+            <div className="max-h-44 space-y-1 overflow-auto">
+              {sortedStories.filter((story) => story.categoryId === activeStory.categoryId).map((story) => <label key={story.id} className="flex items-start gap-2">
+                <input type="checkbox" checked={groupDraft.ids.includes(story.id)} onChange={(e) => setGroupDraft({ ...groupDraft, ids: e.target.checked ? [...groupDraft.ids, story.id] : groupDraft.ids.filter((id) => id !== story.id) })} />
+                <span>{story.title}{story.groupName && story.groupName !== activeStory.groupName ? ` · ${story.groupName}` : ''}</span>
+              </label>)}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={!normalizeStoryGroup(groupDraft.name) || !groupDraft.ids.length} className="rounded bg-blue-600 px-2 py-1 text-white disabled:opacity-40" onClick={() => {
+                const removed = activeStory.groupName ? sortedStories.filter((story) => story.categoryId === activeStory.categoryId && story.groupName === activeStory.groupName && !groupDraft.ids.includes(story.id)).map((story) => story.id) : [];
+                onGroupStories(activeStory.categoryId, groupDraft.ids, groupDraft.name, removed);
+                setGroupDraft(null);
+              }}>Применить группу</button>
+              {activeStory.groupName && <button type="button" className="text-blue-700" onClick={() => { onGroupStories(activeStory.categoryId, [activeStory.id], ''); setGroupDraft(null); }}>Убрать это событие из группы</button>}
+            </div>
+          </div>}
+        </div>}
 
         {/* Title */}
         <div>
@@ -370,7 +518,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           <select
             id="edit-story-cat"
             value={activeStory.categoryId}
-            onChange={(e) => updateField({ categoryId: e.target.value })}
+            onChange={(e) => updateField({ categoryId: e.target.value, ...(activeStory.groupName ? { groupName: '' } : {}) })}
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 focus:border-blue-500 focus:outline-none"
           >
             <option value="">Без категории</option>
@@ -629,12 +777,100 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
+            clearSelection();
             setFocusedIndex(0);
           }}
           placeholder="Найти историю по названию или году..."
           className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-3 pl-8 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-none"
         />
       </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-700">
+        <select aria-label="Фильтр по категории" className="min-w-0 max-w-full rounded border border-neutral-300 bg-white p-1.5" value={categoryFilter === null ? 'all' : `cat:${categoryFilter}`}
+          onChange={(e) => { setCategoryFilter(e.target.value === 'all' ? null : e.target.value.slice(4)); clearSelection(); setFocusedIndex(0); }}>
+          <option value="all">Все категории</option><option value="cat:">Без категории</option>
+          {timeline.categories.map((category) => <option key={category.id} value={`cat:${category.id}`}>{category.title}</option>)}
+        </select>
+        <button type="button" aria-pressed={newestFirst} className="rounded border border-neutral-300 px-2 py-1.5" onClick={() => { setNewestFirst(!newestFirst); setFocusedIndex(0); }}>
+          {newestFirst ? 'Сначала поздние' : 'Сначала ранние'}
+        </button>
+        <button type="button" aria-pressed={bulk} className="rounded border border-blue-300 px-2 py-1.5 text-blue-700" onClick={() => { setBulk(!bulk); clearSelection(); setBulkCategory(null); setBulkTags(''); }}>{bulk ? 'Выйти из выбора' : 'Выбрать несколько'}</button>
+      </div>
+      <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-2.5 text-xs text-neutral-700">
+        <button type="button" className="font-semibold text-blue-700" aria-expanded={reviewOpen} onClick={() => {
+          setReviewOpen(!reviewOpen);
+          if (reviewOpen) { setReviewFilter(null); clearSelection(); setFocusedIndex(0); }
+        }}>Проверка заполнения{activeCheck ? ` · ${activeCheck.label.toLowerCase()}` : ''}</button>
+        {reviewOpen && <div className="mt-2 space-y-2">
+          <p>Найдите карточки, которые стоит дополнить. Проверка учитывает поиск и категорию.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {reviewChecks.map((check) => <button key={check.id} type="button" aria-pressed={reviewFilter === check.id}
+              className={`rounded border px-2 py-1 ${reviewFilter === check.id ? 'border-blue-500 bg-blue-100 text-blue-900' : 'border-neutral-300 bg-white'}`}
+              onClick={() => { setReviewFilter(reviewFilter === check.id ? null : check.id); clearSelection(); setFocusedIndex(0); }}>
+              {check.label}: {baseStories.filter(check.missing).length}
+            </button>)}
+          </div>
+          <p role="status">Показано: {filteredStories.length} из {baseStories.length}</p>
+        </div>}
+      </div>
+      {bulk && <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-xs text-neutral-800">
+        <div className="flex flex-wrap items-center gap-2"><span role="status">Выбрано: {selectedVisible.length}</span>
+          <button type="button" className="text-blue-700" onClick={() => { setPicked(filteredStories.map((story) => story.id)); setConfirmBulkDelete(false); }}>Выбрать найденные</button>
+          <button type="button" className="text-blue-700" onClick={clearSelection}>Снять выбор</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Категория для переноса" className="min-w-0 max-w-full rounded border border-neutral-300 bg-white p-1.5" value={bulkCategory === null ? 'none' : `cat:${bulkCategory}`} onChange={(e) => setBulkCategory(e.target.value === 'none' ? null : e.target.value.slice(4))}>
+            <option value="none" disabled>Категория для переноса</option><option value="cat:">Без категории</option>
+            {timeline.categories.map((category) => <option key={category.id} value={`cat:${category.id}`}>{category.title}</option>)}
+          </select>
+          <button type="button" className="rounded bg-blue-600 px-2 py-1.5 text-white disabled:opacity-40" disabled={bulkCategory === null || !selectedVisible.length}
+            onClick={() => { if (bulkCategory === null) return; onBulkStories(selectedVisible, bulkCategory); clearSelection(); }}>Перенести</button>
+          <button type="button" className="text-rose-700 disabled:opacity-40" disabled={!selectedVisible.length} onClick={() => setConfirmBulkDelete(true)}>Удалить…</button>
+        </div>
+        <div className="space-y-1 border-t border-blue-200 pt-2">
+          <label htmlFor="bulk-story-tags" className="block font-semibold">Теги выбранных событий</label>
+          <div className="flex flex-wrap gap-1.5">
+            <input id="bulk-story-tags" value={bulkTags} onChange={(event) => setBulkTags(event.currentTarget.value)}
+              maxLength={650} placeholder="Например: флот, XVIII век" className="min-w-0 flex-1 rounded border border-neutral-300 bg-white p-1.5" />
+            {([false, true] as const).map((remove) => <button key={String(remove)} type="button"
+              className="rounded border border-blue-300 px-2 py-1 text-blue-800 disabled:opacity-40"
+              disabled={!selectedVisible.length || !parseStoryTags(bulkTags).length}
+              onClick={() => { onBulkTags(selectedVisible, parseStoryTags(bulkTags), remove); setBulkTags(''); clearSelection(); }}>
+              {remove ? 'Убрать теги' : 'Добавить теги'}
+            </button>)}
+          </div>
+          <p className="text-neutral-600">Разделяйте теги запятыми. Максимум 15 тегов на событие; существующие теги сохраняются при добавлении.</p>
+        </div>
+        <div className="space-y-2 border-t border-blue-200 pt-2">
+          <button type="button" className="font-semibold text-blue-700" aria-expanded={replaceOpen} onClick={() => { setReplaceOpen(!replaceOpen); setReplaceStatus(''); }}>Найти и заменить текст</button>
+          {replaceOpen && <div className="space-y-2">
+            <p>Только в выбранных событиях. Поиск точный, с учётом регистра.</p>
+            <label className="block">Поле <select value={textField} onChange={(event) => { setTextField(event.currentTarget.value as StoryTextField); setReplaceStatus(''); }} className="ml-1 rounded border border-neutral-300 bg-white p-1">
+              <option value="title">Заголовок</option><option value="intro">Краткое описание</option><option value="body">Подробный текст</option>
+            </select></label>
+            <label className="block">Найти<input className="mt-1 w-full rounded border border-neutral-300 bg-white p-1.5" value={findText} onChange={(event) => { setFindText(event.currentTarget.value); setReplaceStatus(''); }} /></label>
+            <label className="block">Заменить на<input className="mt-1 w-full rounded border border-neutral-300 bg-white p-1.5" value={replacement} onChange={(event) => { setReplacement(event.currentTarget.value); setReplaceStatus(''); }} /></label>
+            <p role="status">{replaceStatus || `Изменится событий: ${replaceCount}.`}{replacementPreview.length > replaceCount && ` Пропущено: ${replacementPreview.length - replaceCount} (пустой заголовок или превышение длины).`}</p>
+            {replacementPreview.filter(({ blocked }) => !blocked).slice(0, 3).map(({ story, updated }) => <div key={story.id} className="space-y-0.5 break-words rounded bg-white p-2">
+              <p className="font-semibold">{story.title}</p>
+              <p>Было: {textExcerpt(story[textField], story[textField].indexOf(findText), findText.length)}</p>
+              <p>Стало: {textExcerpt(updated[textField], story[textField].indexOf(findText), replacement.length)}</p>
+            </div>)}
+            <button type="button" className="rounded bg-blue-600 px-2 py-1.5 text-white disabled:opacity-40" disabled={!replaceCount} onClick={() => {
+              onReplaceStoryText(replacementPreview.filter(({ blocked }) => !blocked).map(({ story }) => story.id), textField, findText, replacement);
+              setReplaceStatus(`Обновлено событий: ${replaceCount}.`);
+              setFindText('');
+              setReplacement('');
+              clearSelection();
+            }}>Применить замену</button>
+          </div>}
+        </div>
+        {confirmBulkDelete && selectedVisible.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded border border-rose-200 bg-rose-50 p-2">
+          <span>Удалить выбранные события ({selectedVisible.length})?</span>
+          <button type="button" className="rounded bg-rose-700 px-2 py-1 text-white" onClick={() => { onBulkStories(selectedVisible, null); clearSelection(); }}>Да, удалить</button>
+          <button type="button" onClick={() => setConfirmBulkDelete(false)}>Отмена</button>
+        </div>}
+      </div>}
 
       {/* Keyboard-Accessible Story List */}
       <div
@@ -653,6 +889,15 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
         ) : (
           filteredStories.map((story, idx) => {
             const cat = timeline.categories.find((c) => c.id === story.categoryId);
+            if (bulk) return <label key={story.id} className="flex cursor-pointer items-start gap-2 px-3 py-2.5 hover:bg-blue-50">
+              <input type="checkbox" className="mt-0.5" checked={picked.includes(story.id)} onChange={(e) => {
+                const checked = e.currentTarget.checked;
+                setPicked((prev) => checked ? [...prev, story.id] : prev.filter((id) => id !== story.id)); setConfirmBulkDelete(false);
+              }} />
+              <span className="min-w-0 text-xs font-semibold text-neutral-900">{story.title}
+                <small className="block font-normal text-neutral-600">{formatTimelineDate(story.startDate, timeline.settings.dateFormat)}{cat ? ` · ${cat.title}` : ''}{story.groupName ? ` · ${story.groupName}` : ''}</small>
+              </span>
+            </label>;
             const isFocused = idx === focusedIndex;
             return (
               <button
@@ -676,6 +921,7 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
                   <p className="mt-0.5 text-[11px] font-timeline-mono text-neutral-500">
                     {formatTimelineDate(story.startDate, timeline.settings.dateFormat)}
                     {cat ? ` · ${cat.title}` : ''}
+                    {story.groupName ? ` · ${story.groupName}` : ''}
                   </p>
                 </div>
                 <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-neutral-300" />
@@ -685,8 +931,8 @@ export const StoriesTab: React.FC<StoriesTabProps> = ({
         )}
       </div>
 
-      <p className="text-[11px] text-neutral-400">
-        Подсказка: клавиша Tab открывает список, стрелки ↑ / ↓ перемещают выбор, Enter открывает историю.
+      <p className="text-[11px] text-neutral-500">
+        {bulk ? 'Действия применяются только к отмеченным событиям из текущего списка. При переносе в другую категорию событие выходит из прежней группы.' : 'Подсказка: клавиша Tab открывает список, стрелки ↑ / ↓ перемещают выбор, Enter открывает историю.'}
       </p>
     </div>
   );

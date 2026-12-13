@@ -34,6 +34,7 @@ export interface Story {
   endDate: TimelineDate | null;
   sortKey: number;
   categoryId: string;
+  groupName?: string;
   tags: string[];
   link: string;
   media: MediaItem[];
