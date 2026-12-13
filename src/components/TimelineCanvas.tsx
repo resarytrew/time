@@ -1,3 +1,4 @@
+import { CommandWheel, type WheelCommand } from './CommandWheel';
 import { buildTimelineQuiz } from '../utils/timelineQuiz';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -6,8 +7,12 @@ import {
   ChevronRight,
   Filter,
   CalendarRange,
-  Ellipsis,
-  ChevronDown,
+  Settings,
+  Scan,
+  Minus,
+  Copy,
+  TextCursorInput,
+  ZoomIn,
   ChartNoAxesGantt,
   Columns2,
   Film,
@@ -41,6 +46,9 @@ import { CategoryBoard } from './CategoryBoard';
 import { BottomScrubber } from './BottomScrubber';
 
 interface TimelineCanvasProps {
+  renderHeader: (create: () => void) => React.ReactNode;
+  previewButton: React.ReactNode;
+  onDuplicate?: (story: Story) => void;
   timeline: TimelineData;
   centerYear: number;
   onCenterYearChange: (year: number) => void;
@@ -57,6 +65,9 @@ interface TimelineCanvasProps {
 }
 
 export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
+  renderHeader,
+  previewButton,
+  onDuplicate,
   timeline,
   centerYear: requestedYear,
   onCenterYearChange,
@@ -86,17 +97,25 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   const [compare, setCompare] = useState<{ timelineId: string; ids: string[]; open: boolean } | null>(null);
   const comparison = compare?.timelineId === timeline.id ? compare : null;
   const comparedStories = (comparison?.ids ?? []).flatMap(
-    (id) => timeline.stories.find((story) => story.id === id) ?? []
+    (id) => timeline.stories.find((story) => story.id === id) ?? [],
   );
   const [listOpen, setListOpen] = useState(false);
   const [backgroundVisible, setBackgroundVisible] = useState(true);
   const [shortcutsVisible, setShortcutsVisible] = useState(false);
   const [tour, setTour] = useState<{ timelineId: string; index: number; playing: boolean } | null>(null);
   const [popup, setPopup] = useState<'tools' | 'filters' | 'search' | 'view' | null>(null);
-  const toolsOpen = popup !== null;
+  const [wheel, setWheel] = useState<{ id?: string; x?: number; y?: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const wheelOrigin = useRef<HTMLElement | null>(null);
+  const dismissWheel = () => {
+    setWheel(null);
+    wheelOrigin.current?.focus({ preventScroll: true });
+  };
+  const toolsOpen = popup !== null || !!wheel;
 
   const editable = canEdit && !fullscreen && !expanded;
   const toggle = (id: typeof popup) => {
+    setWheel(null);
     setListOpen(false);
     setQuiz(null);
     if (comparison?.open) setCompare({ ...comparison, open: false });
@@ -104,10 +123,27 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
   };
   useEffect(() => {
     const outside = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.canvas-tools')) setPopup(null);
+      if (!(e.target as Element).closest('.canvas-tools,.command-wheel,.wheel-launch')) setPopup(null);
+      if (!(e.target as Element).closest('.command-wheel,.wheel-launch')) setWheel(null);
     };
     const key = (e: KeyboardEvent) => {
       if (document.querySelector('[role=dialog]')) return;
+      if (renaming) return;
+      if (wheel && e.key === 'Escape') {
+        e.preventDefault();
+        dismissWheel();
+        return;
+      }
+      if (e.code === 'KeyK' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (wheel) dismissWheel();
+        else launchWheel();
+        return;
+      }
+      if (wheel) {
+        if (e.code === 'KeyN') e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape' && (popup || listOpen || round || comparison?.open || tour || expanded)) {
         e.preventDefault();
         setPopup(null);
@@ -125,7 +161,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         !(e.target as Element).closest('input,textarea,select,[contenteditable]')
       ) {
         e.preventDefault();
-        setPopup('search');
+        toggle('search');
       }
     };
     window.addEventListener('pointerdown', outside);
@@ -222,7 +258,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
             timeline.look.layout,
             timeline.look.spacing,
             timeline.look.primaryColor,
-            stageWidth
+            stageWidth,
           ),
     [
       filteredStories,
@@ -235,7 +271,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       stageWidth,
       categoryBoard,
       timeline.look.viewMode,
-    ]
+    ],
   );
 
   const placed3D = useMemo(
@@ -248,7 +284,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
             centerYear,
             visibleSpan,
             timeline.look.primaryColor,
-            timeline.look.panel3dDepth
+            timeline.look.panel3dDepth,
           ),
     [
       filteredStories,
@@ -258,7 +294,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       timeline.look.primaryColor,
       timeline.look.panel3dDepth,
       timeline.look.viewMode,
-    ]
+    ],
   );
 
   const activePeriod = useMemo(() => getActivePeriod(timeline.periods, centerYear), [timeline.periods, centerYear]);
@@ -289,7 +325,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     if (e.button !== 0 || (e.target as Element).closest('.timeline-index,.timeline-compare,.timeline-tour')) return;
     if (
       (e.target as HTMLElement).closest(
-        'button, a, input, select, textarea, [data-story-card="true"], .lenta-settings-popover, .lenta-corner-right'
+        'button, a, input, select, textarea, [data-story-card="true"], .lenta-settings-popover, .lenta-corner-right',
       )
     )
       return;
@@ -332,7 +368,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       } else {
         if (
           (e.target as Element | null)?.closest(
-            '[data-category-board], .timeline-index, .timeline-compare, .linear-scroll'
+            '[data-category-board], .timeline-index, .timeline-compare, .linear-scroll',
           )
         )
           return;
@@ -461,6 +497,58 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
     event.preventDefault();
   };
 
+  const launchWheel = (story?: Story, x?: number, y?: number) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    wheelOrigin.current = story
+      ? canvasRef.current!.querySelector<HTMLElement>('[data-id="' + CSS.escape(story.id) + '"] .card-open')
+      : canvasRef.current!.querySelector<HTMLElement>('.wheel-launch');
+    setPopup(null);
+    setWheel({ id: story?.id, x: x == null ? undefined : x - rect.left, y: y == null ? undefined : y - rect.top });
+  };
+  const target = editable && wheel?.id ? timeline.stories.find((s) => s.id === wheel.id) : null;
+  const commands: WheelCommand[] = [];
+  if (wheel && target) {
+    commands.push(
+      { icon: Pencil, title: 'Изменить', run: () => onEditStory(target) },
+      { icon: TextCursorInput, title: 'Заголовок', run: () => setRenaming(target.id) },
+      { icon: Copy, title: 'Копия', run: () => onDuplicate?.(target) },
+      { icon: Plus, title: 'Добавить рядом', run: () => onCreateAt?.(target.sortKey, target.categoryId, visibleSpan) },
+      {
+        icon: Columns2,
+        title: 'Сравнить',
+        run: () => {
+          setCompare({ timelineId: timeline.id, ids: [target.id], open: false });
+          setListOpen(true);
+          setTour(null);
+          setQuiz(null);
+        },
+      },
+      {
+        icon: ZoomIn,
+        title: 'Приблизить',
+        run: () => {
+          setJumpId(target.id);
+          fitRange(target.sortKey, target.sortKey);
+        },
+      },
+    );
+  } else if (wheel) {
+    if (editable) {
+      commands.push(
+        { icon: Layers, title: 'Категории', run: () => onPanel?.('categories') },
+        { icon: CalendarRange, title: 'Периоды', run: () => onPanel?.('periods') },
+      );
+      if (onOpenAppearance) commands.push({ icon: Palette, title: 'Оформление', run: onOpenAppearance });
+    }
+    commands.push({ icon: ChartNoAxesGantt, title: 'Вид ленты', run: () => toggle('view') });
+    if (timeline.categories.length) commands.push({ icon: Filter, title: 'Фильтры', run: () => toggle('filters') });
+    if (timeline.settings.showSearch) commands.push({ icon: Search, title: 'Поиск', run: () => toggle('search') });
+    if (!editable && sortedAllStories.length)
+      commands.push({ icon: Play, title: 'Автопоказ', run: () => goToTourStep(0, true) });
+  }
+  const zoom = timeline.look.zoom;
+  const zoomLabel = Math.round((100 * totalSpan * 1.05) / visibleSpan) + '%';
+
   return (
     <div
       className={`${expanded ? '!fixed inset-0 z-50' : 'relative'} flex flex-1 flex-col overflow-hidden select-none ${fontClass}`}
@@ -473,6 +561,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       ref={canvasRef}
       data-testid="timeline-canvas"
       data-view-mode={timeline.look.viewMode}
+      data-editable={editable}
+      data-immersive={expanded || fullscreen}
     >
       {/* Optional Background Image */}
       {backgroundVisible && timeline.look.backgroundImage && (
@@ -487,79 +577,70 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
         </div>
       )}
 
-      <nav
-        className="canvas-tools"
-        aria-label="Инструменты ленты"
-        onClick={(event) => {
-          if (!(event.target as Element).closest('.pop-menu,[aria-expanded]')) setPopup(null);
-        }}
-      >
-        {editable && (
-          <>
-            <button
-              className="create-event"
-              title="Новое событие (N)"
-              onClick={() => {
-                setSearchQuery('');
-                setHiddenCategoryIds([]);
-                onCreateAt?.(centerYear, undefined, visibleSpan);
-              }}
-            >
-              <Plus />
-              Событие
-            </button>
-            <button title="Категории" onClick={() => onPanel?.('categories')}>
-              <Layers />
-              <span>Категории</span>
-            </button>
-            <button title="Периоды" onClick={() => onPanel?.('periods')}>
-              <CalendarRange />
-              <span>Периоды</span>
-            </button>
-            {onOpenAppearance && (
-              <button title="Оформление" onClick={onOpenAppearance}>
-                <Palette />
-                <span>Оформление</span>
+      {!expanded &&
+        !fullscreen &&
+        renderHeader(() => {
+          setSearchQuery('');
+          setHiddenCategoryIds([]);
+          onCreateAt?.(centerYear, undefined, visibleSpan);
+        })}
+      <nav className="canvas-tools" aria-label="Инструменты ленты">
+        <svg className="panel-shell" viewBox="0 0 268 324" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 -2 C44 -2 17 54 66 54 H165 Q201 54 201 90 V260 Q201 294 234 294 Q268 294 270 324 V-2Z" />
+        </svg>
+        <div className="top-controls">
+          {!fullscreen && !expanded && previewButton}
+          <button
+            className="surface gear"
+            aria-label="Инструменты и управление"
+            title="Инструменты и управление"
+            aria-expanded={popup === 'tools'}
+            onClick={() => toggle('tools')}
+          >
+            <Settings />
+          </button>
+        </div>
+        <div className="zoom-stack">
+          {timeline.settings.showZoomControls && (
+            <div className="surface zoom-controls">
+              <button
+                aria-label="Увеличить масштаб"
+                title="Увеличить масштаб (+)"
+                disabled={zoom >= 100}
+                onClick={() => onZoomChange(Math.min(100, zoom + 5))}
+              >
+                <Plus />
               </button>
-            )}
-          </>
-        )}
-        <div className="tool-spacer" />
-        {timeline.settings.showSearch && (
+              <input
+                aria-label="Масштаб"
+                aria-valuetext={zoomLabel}
+                type="range"
+                min={1}
+                max={100}
+                step="any"
+                value={zoom}
+                onChange={(e) => onZoomChange(Number(e.target.value))}
+              />
+              <output>{zoomLabel}</output>
+              <button
+                aria-label="Уменьшить масштаб"
+                title="Уменьшить масштаб (−)"
+                disabled={zoom <= 1}
+                onClick={() => onZoomChange(Math.max(1, zoom - 5))}
+              >
+                <Minus />
+              </button>
+            </div>
+          )}
           <button
-            title="Поиск (/)"
-            aria-label="Поиск"
-            aria-expanded={popup === 'search'}
-            data-active={!!searchQuery}
-            onClick={() => toggle('search')}
+            className="surface fit-all"
+            aria-label="Вся шкала"
+            title="Вместить всю ленту (0)"
+            onClick={() => fitRange(timeline.startYear, timeline.endYear)}
           >
-            <Search />
+            <Scan />
           </button>
-        )}
-        {!!timeline.categories.length && (
-          <button
-            title="Фильтры"
-            aria-label="Фильтры"
-            data-active={!!hiddenCategoryIds.length}
-            aria-expanded={popup === 'filters'}
-            onClick={() => toggle('filters')}
-          >
-            <Filter />
-            {hiddenCategoryIds.length || null}
-          </button>
-        )}
-        <i className="divider" />
-        <button title="Вид ленты" aria-expanded={popup === 'view'} onClick={() => toggle('view')}>
-          {listOpen ? <List /> : timeline.look.viewMode === '3d' ? <Box /> : <ChartNoAxesGantt />}
-          <span>{listOpen ? 'Список' : timeline.look.viewMode === '3d' ? '3D' : 'Шкала'}</span>
-          <ChevronDown size={14} />
-        </button>
-        <button title={fullscreen || expanded ? 'Свернуть' : 'Во весь экран'} onClick={toggleFullscreen}>
-          {fullscreen || expanded ? <Minimize /> : <Maximize />}
-        </button>
-        <button aria-label="Ещё" title="Ещё" aria-expanded={popup === 'tools'} onClick={() => toggle('tools')}>
-          <Ellipsis />
-        </button>
+        </div>
         {popup && (
           <div className={'pop-menu tool-pop lenta-scroll popup-' + popup}>
             {popup === 'view' && (
@@ -600,6 +681,24 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
             )}
             {popup === 'tools' && (
               <>
+                <button
+                  onClick={() => {
+                    setPopup(null);
+                    void toggleFullscreen();
+                  }}
+                >
+                  {fullscreen || expanded ? (
+                    <>
+                      <Minimize />
+                      Свернуть
+                    </>
+                  ) : (
+                    <>
+                      <Maximize />
+                      Во весь экран
+                    </>
+                  )}
+                </button>
                 {editable && (
                   <button
                     onClick={() => {
@@ -611,7 +710,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                     Массовое редактирование
                   </button>
                 )}
-                {!!sortedAllStories.length && (
+                {editable && !!sortedAllStories.length && (
                   <button
                     onClick={() => {
                       goToTourStep(0, true);
@@ -629,7 +728,12 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                   </button>
                 )}
                 {timeline.look.backgroundImage && (
-                  <button onClick={() => setBackgroundVisible(!backgroundVisible)}>
+                  <button
+                    onClick={() => {
+                      setPopup(null);
+                      setBackgroundVisible(!backgroundVisible);
+                    }}
+                  >
                     <ImageIcon />
                     {backgroundVisible ? 'Скрыть фон' : 'Показать фон'}
                   </button>
@@ -640,6 +744,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                 </button>
                 {shortcutsVisible && (
                   <p className="p-3 text-xs leading-6 text-slate-300">
+                    Ctrl + K &nbsp; Круговое меню
+                    <br />
                     ← → &nbsp; Соседнее событие
                     <br />+ − &nbsp; Масштаб · 0 &nbsp; Вся лента
                     <br />
@@ -650,7 +756,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                         N &nbsp; Новое событие
                         <br />
                         Двойной щелчок по дорожке создаёт событие на выбранную дату. Перетащите карточку, чтобы сменить
-                        год или категорию.
+                        дату или категорию. Правая кнопка мыши или удержание карточки открывает круговое меню.
                       </>
                     )}
                   </p>
@@ -752,11 +858,26 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
           </div>
         )}
       </nav>
-      {searchQuery && popup !== 'search' && (
-        <button className="active-query" onClick={() => setSearchQuery('')}>
-          «{searchQuery}» · {filteredStories.length} <X size={14} />
-        </button>
+      {wheel && (
+        <CommandWheel
+          items={commands}
+          onDismiss={dismissWheel}
+          point={target && wheel.x != null && wheel.y != null ? { x: wheel.x, y: wheel.y } : undefined}
+        />
       )}
+      <div className="active-actions">
+        {!!hiddenCategoryIds.length && popup !== 'filters' && (
+          <button className="active-filters" title="Изменить фильтры" onClick={() => toggle('filters')}>
+            <Filter size={14} />
+            Скрыто категорий · {hiddenCategoryIds.length}
+          </button>
+        )}
+        {searchQuery && popup !== 'search' && (
+          <button className="active-query" onClick={() => setSearchQuery('')}>
+            «{searchQuery}» · {filteredStories.length} <X size={14} />
+          </button>
+        )}
+      </div>
       {/* Main Interactive Stage */}
       <div
         ref={stageRef}
@@ -784,6 +905,11 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
             onCreate={editable ? onCreateAt : undefined}
             onOpen={onOpenStoryModal}
             onEdit={canEdit && !fullscreen && !expanded ? onEditStory : undefined}
+            onDuplicate={editable ? onDuplicate : undefined}
+            onWheelMenu={editable ? launchWheel : undefined}
+            renaming={editable ? renaming : null}
+            onRename={setRenaming}
+            contextId={target?.id}
             onFocusPeriod={fitRange}
           />
         ) : timeline.look.viewMode === '2d' ? (
@@ -867,7 +993,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
                           style={{
                             width: Math.min(
                               (stageWidth * (100 - xPct)) / 100,
-                              Math.max(12, ((endXPct - xPct) * stageWidth) / 100)
+                              Math.max(12, ((endXPct - xPct) * stageWidth) / 100),
                             ),
                             height: timeline.look.layout === 'duration' ? 9 : 4,
                             backgroundColor: categoryColor,
@@ -1373,20 +1499,20 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = ({
       </div>
 
       {/* SIGNATURE INTERACTIVE BOTTOM SCRUBBER & RULER */}
-      {(timeline.settings.showMinimap || timeline.settings.showZoomControls || sortedAllStories.length > 0) && (
-        <BottomScrubber
-          timeline={timeline}
-          stories={filteredStories}
-          categoryBoard={categoryBoard}
-          columns={columns}
-          onJump={jumpToAdjacentStory}
-          onZoom={onZoomChange}
-          onFit={() => fitRange(timeline.startYear, timeline.endYear)}
-          centerYear={centerYear}
-          visibleSpan={visibleSpan}
-          onCenterYearChange={onCenterYearChange}
-        />
-      )}
+
+      <BottomScrubber
+        timeline={timeline}
+        stories={filteredStories}
+        categoryBoard={categoryBoard}
+        columns={columns}
+        onJump={jumpToAdjacentStory}
+        onZoom={onZoomChange}
+        wheelOpen={!!wheel}
+        onWheelMenu={() => (wheel ? dismissWheel() : launchWheel())}
+        centerYear={centerYear}
+        visibleSpan={visibleSpan}
+        onCenterYearChange={onCenterYearChange}
+      />
     </div>
   );
 };

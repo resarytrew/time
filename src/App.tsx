@@ -1,8 +1,9 @@
+import { copyStory } from './utils/copyStory';
 import { replaceStoryText } from './utils/storyText';
 import { applyStoryTags } from './utils/storyTags';
 import { groupCategoryStories, normalizeStoryGroup } from './utils/storyGroups';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
-import { Check, ChevronDown, Download, FileText, FolderOpen, Info, CircleHelp, Pencil, Play, Redo2, Undo2, Settings, UserRound, LogOut, LogIn, CheckCheck } from 'lucide-react';
+import { Plus, Check, ChevronDown, Download, FileText, FolderOpen, Info, CircleHelp, Pencil, Play, Redo2, Undo2, Settings, UserRound, LogOut, LogIn } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AboutModal } from './components/AboutModal';
 import {
@@ -950,42 +951,170 @@ export default function App() {
 
   return (
     <div className="lenta-app flex h-dvh w-full flex-col overflow-hidden">
-      <header className="no-print lenta-header">
-        <div className="project-switch">
-          <button className="project-trigger" aria-label="Меню проекта" aria-expanded={projectMenuOpen} onClick={() => setProjectMenuOpen(!projectMenuOpen)}>
-            <img src="/lenta.svg" alt=""/><b>Лента</b><i className="divider" />
-            <span>{draftTimeline.title}</span><ChevronDown size={16}/>
-          </button>
-          {projectMenuOpen && <div className="pop-menu project-menu" role="group" aria-label="Меню проекта" onClick={() => setProjectMenuOpen(false)}>
-            {!isEmbedMode && <button onClick={() => setTimelinesModalMode('timelines')}><FolderOpen/>Мои ленты</button>}
-            {editing && isOwner && <button onClick={() => openPanel('details')}><FileText/>Название и даты</button>}
-            {editing && isOwner && <button onClick={() => openPanel('settings')}><Settings/>Настройки ленты</button>}
-            {editing && isDirty && <button onClick={handleUndo}><Undo2/>Сбросить все правки</button>}
-            <hr/>
-            <button onClick={() => setShowAbout(true)}><Info/>О ленте</button>
-            <button onClick={() => setShowHelp(true)}><CircleHelp/>Справка</button>
-            {!isEmbedMode && <><hr/><button onClick={() => user ? setTimelinesModalMode('account') : void handleSignIn()}>{user ? <UserRound/> : <LogIn/>}{user ? 'Мой аккаунт' : 'Войти через Google'}</button>
-            {user && <button onClick={() => runWithUnsavedGuard(handleSignOut)}><LogOut/>Выйти</button>}</>}
-          </div>}
-        </div>
-        {canEdit && <div className="studio-actions">
-          {editing && <>
-            <button title="Отменить (Ctrl+Z)" aria-label="Отменить правку" disabled={isSaving || !history.past.length} onClick={() => changeHistory('undo')}><Undo2/></button>
-            <button title="Повторить (Ctrl+Shift+Z)" aria-label="Повторить правку" disabled={isSaving || !history.future.length} onClick={() => changeHistory('redo')}><Redo2/></button>
-            <i className="divider"/>
-            <button aria-label={isDirty ? 'Сохранить' : user && isLocalOnlyTimeline(draftTimeline) ? 'В облако' : 'Сохранено'} className={isDirty ? 'save-action' : 'save-state'} title={isDirty ? 'Сохранить (Ctrl+S)' : saveStatusText} disabled={(!isDirty && !(user && isLocalOnlyTimeline(draftTimeline))) || isSaving} onClick={() => void handleSave()}>
-              {isDirty ? <Check/> : <CheckCheck/>}<span>{isSaving ? 'Сохраняем…' : isDirty ? 'Сохранить' : user && isLocalOnlyTimeline(draftTimeline) ? 'В облако' : 'Сохранено'}</span>
-            </button>
-          </>}
-          <button className="outline-action" title={previewMode ? 'Вернуться в редактор' : 'Просмотр'} onClick={() => { setViewerMode(null); setPreviewMode(!previewMode); closeEditor(); }}>
-            {previewMode ? <Pencil/> : <Play/>}<span>{previewMode ? 'Редактор' : 'Просмотр'}</span>
-          </button>
-          {editing && <button className="outline-action" title="Экспорт и доступ" onClick={() => openPanel('share')}><Download/><span>Экспорт</span></button>}
-        </div>}
-      </header>
       <main className="no-print relative flex min-h-0 flex-1 overflow-hidden lenta-workspace">
         <TimelineCanvas
           key={draftTimeline.id}
+          renderHeader={(create) => (
+            <header className="studio-header">
+              <section className="studio-left">
+                <svg className="panel-shell" viewBox="0 0 460 142" preserveAspectRatio="none" aria-hidden="true">
+                  <path d="M-2 -2H460 C416 -2 445 54 394 54 H384 C328 54 357 103 295 103 H49 Q0 103 -1 142Z" />
+                </svg>
+                <div className="studio-top">
+                  <div className="brand">
+                    <img src="/lenta.svg" alt="" />
+                    <b>Лента</b>
+                  </div>
+                  {editing && (
+                    <>
+                      <button className="create-event" title="Новое событие (N)" onClick={create}>
+                        <Plus />
+                        Событие
+                      </button>
+                      <button
+                        title="Отменить (Ctrl+Z)"
+                        aria-label="Отменить правку"
+                        disabled={isSaving || !history.past.length}
+                        onClick={() => changeHistory('undo')}
+                      >
+                        <Undo2 />
+                      </button>
+                      <button
+                        title="Повторить (Ctrl+Shift+Z)"
+                        aria-label="Повторить правку"
+                        disabled={isSaving || !history.future.length}
+                        onClick={() => changeHistory('redo')}
+                      >
+                        <Redo2 />
+                      </button>
+                    </>
+                  )}
+                </div>
+                {editing && (
+                  <div className="studio-bottom">
+                    <button className="surface" title="Экспорт и доступ" onClick={() => openPanel('share')}>
+                      <Download />
+                      Экспорт
+                      <ChevronDown size={14} />
+                    </button>
+                    <button
+                      aria-label={
+                        isDirty ? 'Сохранить' : user && isLocalOnlyTimeline(draftTimeline) ? 'В облако' : 'Сохранено'
+                      }
+                      className={isDirty ? 'save-action' : 'save-state'}
+                      title={isDirty ? 'Сохранить (Ctrl+S)' : saveStatusText}
+                      disabled={(!isDirty && !(user && isLocalOnlyTimeline(draftTimeline))) || isSaving}
+                      onClick={() => void handleSave()}
+                    >
+                      <Check />
+                      <span>
+                        {isSaving
+                          ? 'Сохраняем…'
+                          : isDirty
+                            ? 'Сохранить'
+                            : user && isLocalOnlyTimeline(draftTimeline)
+                              ? 'В облако'
+                              : 'Сохранено'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </section>
+              <div className="project-switch">
+                <button
+                  className="project-trigger"
+                  aria-label="Меню проекта"
+                  aria-expanded={projectMenuOpen}
+                  onClick={() => setProjectMenuOpen(!projectMenuOpen)}
+                >
+                  <span title={draftTimeline.title}>{draftTimeline.title}</span>
+                  <ChevronDown size={16} />
+                </button>
+                {projectMenuOpen && (
+                  <div
+                    className="pop-menu project-menu"
+                    role="group"
+                    aria-label="Меню проекта"
+                    onClick={() => setProjectMenuOpen(false)}
+                  >
+                    {!isEmbedMode && (
+                      <button onClick={() => setTimelinesModalMode('timelines')}>
+                        <FolderOpen />
+                        Мои ленты
+                      </button>
+                    )}
+                    {editing && isOwner && (
+                      <button onClick={() => openPanel('details')}>
+                        <FileText />
+                        Название и даты
+                      </button>
+                    )}
+                    {editing && isOwner && (
+                      <button onClick={() => openPanel('settings')}>
+                        <Settings />
+                        Настройки ленты
+                      </button>
+                    )}
+                    {editing && isDirty && (
+                      <button onClick={handleUndo}>
+                        <Undo2 />
+                        Сбросить все правки
+                      </button>
+                    )}
+                    <hr />
+                    <button onClick={() => setShowAbout(true)}>
+                      <Info />О ленте
+                    </button>
+                    <button onClick={() => setShowHelp(true)}>
+                      <CircleHelp />
+                      Справка
+                    </button>
+                    {!isEmbedMode && (
+                      <>
+                        <hr />
+                        <button onClick={() => (user ? setTimelinesModalMode('account') : void handleSignIn())}>
+                          {user ? <UserRound /> : <LogIn />}
+                          {user ? 'Мой аккаунт' : 'Войти через Google'}
+                        </button>
+                        {user && (
+                          <button onClick={() => runWithUnsavedGuard(handleSignOut)}>
+                            <LogOut />
+                            Выйти
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </header>
+          )}
+          previewButton={
+            canEdit && (
+              <button
+                className="surface preview-action"
+                aria-label={previewMode ? 'Редактор' : 'Просмотр'}
+                title={previewMode ? 'Вернуться в редактор' : 'Просмотр'}
+                onClick={() => {
+                  setViewerMode(null);
+                  setPreviewMode(!previewMode);
+                  closeEditor();
+                }}
+              >
+                {previewMode ? <Pencil /> : <Play />}
+                <span>{previewMode ? 'Редактор' : 'Просмотр'}</span>
+              </button>
+            )
+          }
+          onDuplicate={
+            editing
+              ? (story) => {
+                  const copy = copyStory(story, user?.uid || 'guest');
+                  handleAddStory(copy);
+                  openPanel('stories', copy);
+                }
+              : undefined
+          }
           timeline={{ ...draftTimeline, look: { ...draftTimeline.look, zoom: viewZoom ?? draftTimeline.look.zoom, viewMode: viewerMode ?? draftTimeline.look.viewMode } }}
           centerYear={centerYear}
           onCenterYearChange={setCenterYear}

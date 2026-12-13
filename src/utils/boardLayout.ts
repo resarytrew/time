@@ -11,7 +11,8 @@ export interface CardPosition {
 // Project each batch onto a row with a fixed minimum separation. Joining
 // adjacent blocks keeps crowded dates close to their true positions.
 export function placeCards(stories: Story[], start: number, span: number, width: number, size: number, gap: number) {
-  const capacity = Math.max(1, Math.floor((width + gap) / (size + gap)));
+  // A row sized to fit exactly can be a fraction of a pixel short after division.
+  const capacity = Math.max(1, Math.floor((width + gap + 1e-7) / (size + gap)));
   const visible = stories
     .filter((s) => s.sortKey >= start && s.sortKey <= start + span)
     .sort((a, b) => a.sortKey - b.sortKey);

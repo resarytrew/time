@@ -133,7 +133,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
           {/* Media Stage */}
           {activeMedia && (
             <div className="mb-5">
-              <div className="overflow-hidden rounded-lg bg-neutral-950">
+              <div className="overflow-hidden rounded-lg bg-[#101419]">
                 {activeMedia.type === 'image' && (
                   imgError[activeMedia.id] ? (
                     <div className="flex h-64 flex-col items-center justify-center gap-2 bg-neutral-900 text-neutral-400">

@@ -1,7 +1,7 @@
-import React, { useRef } from 'react';
-import { ChevronLeft, ChevronRight, Minus, Plus, Scan } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Story, TimelineData } from '../types/timeline';
-import { computeVisibleSpan, type AxisColumn } from '../utils/timelineMath';
+import { buildAxisColumns, computeVisibleSpan, type AxisColumn } from '../utils/timelineMath';
 
 interface Props {
   timeline: TimelineData;
@@ -12,7 +12,8 @@ interface Props {
   visibleSpan: number;
   onCenterYearChange: (year: number) => void;
   onZoom: (zoom: number) => void;
-  onFit: () => void;
+  wheelOpen: boolean;
+  onWheelMenu: () => void;
   onJump: (dir: -1 | 1) => void;
 }
 
@@ -25,7 +26,8 @@ export function BottomScrubber({
   visibleSpan,
   onCenterYearChange,
   onZoom,
-  onFit,
+  wheelOpen,
+  onWheelMenu,
   onJump,
 }: Props) {
   const drag = useRef<{ side: string; offset: number; edge: number } | null>(null);
@@ -52,13 +54,24 @@ export function BottomScrubber({
       1,
       Math.min(
         100,
-        1 + (99 * Math.log(target / (total * 1.05))) / Math.log(computeVisibleSpan(total, 100) / (total * 1.05))
-      )
+        1 + (99 * Math.log(target / (total * 1.05))) / Math.log(computeVisibleSpan(total, 100) / (total * 1.05)),
+      ),
     );
     onZoom(zoom);
     onCenterYearChange(edge + (dir * computeVisibleSpan(total, zoom)) / 2);
   };
-  const zoomBy = (step: number) => onZoom(Math.min(100, Math.max(1, look.zoom + step)));
+  const rail = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(800);
+  useEffect(() => {
+    const el = rail.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [settings.showMinimap]);
+  const ticks = buildAxisColumns(startYear, endYear, Math.floor(width / 115)).filter(
+    (c) => c.leftPct >= 0 && c.leftPct <= 100,
+  );
   const levels = Math.max(1, timeline.categories.length);
   return (
     <footer className="navigator">
@@ -71,34 +84,29 @@ export function BottomScrubber({
           ))}
         </div>
       )}
-      {settings.showZoomControls && (
-        <div className="zoom-controls">
-          <button
-            title="Уменьшить масштаб"
-            aria-label="Уменьшить масштаб"
-            disabled={look.zoom <= 1}
-            onClick={() => zoomBy(-5)}
-          >
-            <Minus />
-          </button>
-          <output title="Масштаб относительно всей ленты">{Math.round((100 * total * 1.05) / visibleSpan)}%</output>
-          <button
-            title="Увеличить масштаб"
-            aria-label="Увеличить масштаб"
-            disabled={look.zoom >= 100}
-            onClick={() => zoomBy(5)}
-          >
-            <Plus />
-          </button>
-          <i className="divider" />
-          <button aria-label="Вся шкала" title="Вместить всю ленту (0)" onClick={onFit}>
-            <Scan />
-          </button>
-        </div>
-      )}
+      <button
+        className="surface wheel-launch"
+        aria-expanded={wheelOpen}
+        aria-haspopup="menu"
+        title="Круговое меню (Ctrl+K) · Инструменты и вид ленты"
+        aria-label="Круговое меню"
+        onClick={onWheelMenu}
+      >
+        {wheelOpen ? (
+          <X />
+        ) : (
+          <span>
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+      </button>
       {settings.showMinimap && (
         <div
           className="map-rail"
+          ref={rail}
           data-testid="bottom-scrubber"
           role="slider"
           tabIndex={0}
@@ -113,8 +121,8 @@ export function BottomScrubber({
               onCenterYearChange(
                 Math.max(
                   startYear,
-                  Math.min(endYear, centerYear + (e.key === 'ArrowRight' ? 1 : -1) * visibleSpan * 0.1)
-                )
+                  Math.min(endYear, centerYear + (e.key === 'ArrowRight' ? 1 : -1) * visibleSpan * 0.1),
+                ),
               );
             }
           }}
@@ -133,10 +141,19 @@ export function BottomScrubber({
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
         >
+          {ticks.map((t) => (
+            <span
+              key={t.key}
+              className="map-tick"
+              style={{ left: t.leftPct + '%', width: Math.min(100 - t.leftPct, t.widthPct) + '%' }}
+            >
+              <b>{t.label}</b>
+            </span>
+          ))}
           {stories.map((s) => {
             const idx = Math.max(
               0,
-              timeline.categories.findIndex((c) => c.id === s.categoryId)
+              timeline.categories.findIndex((c) => c.id === s.categoryId),
             );
             return (
               <i

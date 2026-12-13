@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankTimeline, createDemoTimeline } from '../data/demoTimeline';
+import { copyStory } from './copyStory';
 import { cursorDate, placeCards, shiftStory } from './boardLayout';
 import { parseEventLines } from './eventPaste';
 import { buildAxisColumns, layoutStories2D, layoutStories3D } from './timelineMath';
@@ -80,4 +81,26 @@ test('zoomed cursor rounds to a real calendar day and preserves precision', () =
   assert.equal(next.startDate.month, 5);
   assert.equal(next.startDate.day, 12);
   assert.equal(next.startDate.hour, 9);
+});
+
+test('exact-fit cards stay on a single row with fractional spacing', () => {
+  const width = 742;
+  const gap = width * 0.022;
+  const size = (width - gap * 3) / 4;
+  const cards = placeCards(demo.stories.slice(0, 5), 1950, 100, width, size, gap);
+  assert.deepEqual(cards.map(c=>c.row), [0, 0, 0, 0, 1]);
+});
+
+test('duplicating from a card preserves metadata but assigns independent IDs and editable fields', () => {
+  const story = demo.stories.find(s => s.media.length)!;
+  const copy = copyStory(story, 'new-author');
+  assert.notEqual(copy.id, story.id);
+  assert.equal(copy.authorId, 'new-author');
+  assert.equal(copy.sortKey, story.sortKey);
+  assert.notEqual(copy.startDate, story.startDate);
+  assert.notEqual(copy.tags, story.tags);
+  assert.equal(copy.media.length, story.media.length);
+  assert.notEqual(copy.media[0].id, story.media[0].id);
+  assert.equal(copy.media[0].url, story.media[0].url);
+  assert.match(copy.title, /копия/);
 });
