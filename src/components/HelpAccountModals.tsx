@@ -1,3 +1,4 @@
+import {yearLabel,fromHistoricalYear} from '../domain/time/calendar';
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
@@ -117,7 +118,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
 }) => {
   const [from, setFrom] = useState(String(new Date().getFullYear()-10));
   const [to, setTo] = useState(String(new Date().getFullYear()+2));
-  const validRange = from && to && Number(from)<Number(to);
+  const validRange = Number.isInteger(Number(from)) && Number.isInteger(Number(to)) && !!Number(from) && !!Number(to) && Number(from)<Number(to);
   const [newTitle, setNewTitle] = useState('');
   const [joinTlId, setJoinTlId] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -137,7 +138,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
     e.preventDefault();
     const trimmed = newTitle.trim() || 'Моя новая шкала';
     if (!validRange) return;
-    onCreateTimeline(trimmed, Number(from), Number(to));
+    onCreateTimeline(trimmed, fromHistoricalYear(Number(from)), fromHistoricalYear(Number(to)));
     setNewTitle('');
     onClose();
   };
@@ -280,7 +281,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                     >
                       <p className="text-sm font-bold text-neutral-900 truncate">{tl.title}</p>
                       <p className="text-xs text-neutral-500 font-timeline-mono mt-0.5">
-                        {tl.startYear} — {tl.endYear} · {tl.isDemo ? 'Демо-шкала' : (tl.ownerId === 'guest' ? 'Локальная шкала' : 'Ваша шкала')}
+                        {yearLabel(tl.startYear)} — {yearLabel(tl.endYear)} · {tl.isDemo ? 'Демо-шкала' : (tl.ownerId === 'guest' ? 'Локальная шкала' : 'Ваша шкала')}
                       </p>
                     </button>
 

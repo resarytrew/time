@@ -1,6 +1,6 @@
 import { formatTimelineDate } from '../../utils/dateUtils';
 import { getPrimaryImage } from '../../utils/mediaUtils';
-import type { useTimelineViewport } from './useTimelineViewport';
+import type {TimelineLayout} from './timelineGeometry';
 import type { useCanvasTools } from './useCanvasTools';
 import type { TimelineCanvasProps, ImageFailures } from './types';
 
@@ -12,7 +12,7 @@ export function Timeline3D({
   headingFontClass,
 }: {
   canvas: TimelineCanvasProps;
-  viewport: ReturnType<typeof useTimelineViewport>;
+  viewport: TimelineLayout;
   tools: ReturnType<typeof useCanvasTools>;
   images: ImageFailures;
   headingFontClass: string;

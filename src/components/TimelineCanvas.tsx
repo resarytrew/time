@@ -45,7 +45,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
     categoryBoard,
     centerYear,
     visibleSpan,
-    viewStart,
     columns,
     centerIndicator,
     jumpId,
@@ -138,8 +137,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
             key={timeline.id}
             timeline={timeline}
             stories={filteredStories}
-            start={viewStart}
-            span={visibleSpan}
+            viewport={viewport.window}
             width={stageWidth}
             hidden={hiddenCategoryIds}
             selected={tourStory?.id ?? selectedStoryId ?? jumpId}

@@ -1,13 +1,56 @@
 import type { User } from 'firebase/auth';
-import type { useDraft } from '../features/timeline-editor/useDraft';
-import type { getAccess } from '../features/timeline-sharing/access';
-import type { useWorkspaceUI } from './useWorkspaceUI';
+import type { DraftState } from '../application/timeline/draft';
+import type { TimelineAccess } from '../domain/permissions/accessPolicy';
+import type { TimelineData, Story, EditorTab } from '../types/timeline';
 
-export type WorkspaceContext = {
+interface DraftModel extends DraftState {
+  draftTimeline: TimelineData;
+  hasPendingEdits(): boolean;
+  snapshot(): DraftState;
+  activateDraft(t: TimelineData, revision: number | null): void;
+  acceptSave(sent: DraftState, t: TimelineData, revision: number | null): boolean;
+  setDraftTimeline(value: TimelineData | ((current: TimelineData) => TimelineData)): void;
+  changeHistory(type: 'undo' | 'redo'): void;
+}
+interface ProjectUI {
+  setCenterYear(year: number): void;
+  setSelectedStoryId(id: string | null): void;
+  setModalStoryId(id: string | null): void;
+  setActiveTab(tab: EditorTab): void;
+  openPanel(tab: EditorTab, story?: Story): void;
+  previewMode: boolean;
+}
+export interface WorkspaceContext {
   user: User | null;
-  draft: ReturnType<typeof useDraft>;
-  ui: ReturnType<typeof useWorkspaceUI>;
-  access: ReturnType<typeof getAccess>;
-  showToast: (message: string) => void;
-  reportError: (error: unknown, fallback: string) => void;
-};
+  draft: DraftModel;
+  ui: ProjectUI;
+  access: TimelineAccess;
+  showToast(message: string): void;
+  reportError(error: unknown, fallback: string): void;
+}
+export interface ProjectListActions {
+  setUserTimelines(timelines: TimelineData[]): void;
+  setSaveStatusText(status: string): void;
+}
+export interface HeaderModel {
+  user: User | null;
+  handleSignIn(): Promise<void>;
+  handleSignOut(): Promise<void>;
+  isEmbedMode: boolean;
+  runWithUnsavedGuard(action: () => Promise<void>): void;
+  isSaving: boolean;
+  handleSave(): Promise<TimelineData | null>;
+  handleUndo(): void;
+  draft: Pick<DraftModel, 'history' | 'draftTimeline' | 'isDirty' | 'changeHistory'>;
+  access: Pick<TimelineAccess, 'isOwner'>;
+  projects: { saveStatusText: string };
+  ui: {
+    projectMenuOpen: boolean;
+    setProjectMenuOpen(open: boolean): void;
+    setShowAbout(open: boolean): void;
+    setShowHelp(open: boolean): void;
+    setTimelinesModalMode(mode: 'account' | 'timelines'): void;
+    editing: boolean;
+    openPanel(tab: EditorTab): void;
+  };
+}

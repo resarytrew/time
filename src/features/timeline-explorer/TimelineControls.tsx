@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { formatTimelineDate } from '../../utils/dateUtils';
 import type { useTimelineFilters } from './useTimelineFilters';
-import type { useTimelineViewport } from './useTimelineViewport';
+import type {Navigation} from './timelineGeometry';
 import type { useActivities } from './useActivities';
 import type { useCanvasTools } from './useCanvasTools';
 import type { TimelineCanvasProps } from './types';
@@ -34,7 +34,7 @@ export function TimelineControls({
 }: {
   canvas: TimelineCanvasProps;
   filters: ReturnType<typeof useTimelineFilters>;
-  viewport: ReturnType<typeof useTimelineViewport>;
+  viewport: Navigation;
   activities: ReturnType<typeof useActivities>;
   tools: ReturnType<typeof useCanvasTools>;
 }) {

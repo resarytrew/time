@@ -86,6 +86,8 @@ export interface TimelineSettings {
 }
 
 export interface TimelineData {
+  /** Absent in legacy JSON with negative historical year bounds. */
+  timeSystem?: 'astronomical-v1';
   id: string;
   ownerId: string;
   ownerName: string;

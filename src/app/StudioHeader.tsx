@@ -15,15 +15,9 @@ import {
   LogIn,
 } from 'lucide-react';
 import { isLocalOnlyTimeline } from '../features/timeline-sharing/access';
-import { useWorkspace } from './useWorkspace';
+import type { HeaderModel } from './workspaceTypes';
 
-export function StudioHeader({
-  workspace,
-  create,
-}: {
-  workspace: ReturnType<typeof useWorkspace>;
-  create: () => void;
-}) {
+export function StudioHeader({ workspace, create }: { workspace: HeaderModel; create: () => void }) {
   const { user, handleSignIn, handleSignOut, isEmbedMode, runWithUnsavedGuard, isSaving, handleSave, handleUndo } =
     workspace;
 

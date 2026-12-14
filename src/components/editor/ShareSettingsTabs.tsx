@@ -33,7 +33,7 @@ interface ShareTabProps {
   onSaveGroupCode: (code: string) => Promise<void>;
   onRemoveEditor: (uid: string) => Promise<void>;
   onSignIn: () => void;
-  onImportJson: (imported: TimelineData) => void;
+  onImportJson: (imported: unknown) => void;
   onRefreshFromCloud: () => Promise<void>;
 }
 
@@ -137,13 +137,8 @@ export const ShareTab: React.FC<ShareTabProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
-      const parsed = data?.timeline ?? data;
-      if (!parsed || typeof parsed.title !== 'string' || !Array.isArray(parsed.stories)) {
-        setImportError('Проверьте формат файла проекта Ленты.');
-        return;
-      }
-      onImportJson(parsed);
+      onImportJson(JSON.parse(text));
+
     } catch {
       setImportError('Не удалось прочитать JSON-файл.');
     } finally {

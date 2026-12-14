@@ -1,3 +1,4 @@
+import { shiftDate } from '../../../domain/time/calendar';
 import type { Story } from '../../../types/timeline';
 import { dateToDecimalYear } from '../../../utils/dateUtils';
 import { DateFieldGroup } from '../DateFieldGroup';
@@ -32,7 +33,7 @@ export function StoryDateSection({
             type="button"
             onClick={() =>
               updateField({
-                endDate: { ...activeStory.startDate, year: activeStory.startDate.year + 1 },
+                endDate: shiftDate(activeStory.startDate, 1, 100),
               })
             }
             className="text-xs font-semibold text-blue-600 hover:text-blue-800"

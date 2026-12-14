@@ -1,8 +1,9 @@
+import { createStory as buildStory } from '../../../domain/timeline/timelineOperations';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Story, TimelineDate } from '../../../types/timeline';
+import type { TimelineDate } from '../../../types/timeline';
 import { cursorDate } from '../../../utils/boardLayout';
 import { parseEventLines } from '../../../utils/eventPaste';
-import { dateToDecimalYear, validDate } from '../../../utils/dateUtils';
+import { validDate } from '../../../utils/dateUtils';
 import type { StoriesTabProps } from './useStoryEditor';
 
 export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: boolean) => void) {
@@ -24,12 +25,9 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
   const [lastAddedTitle, setLastAddedTitle] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('');
-  const [newDate, setNewDate] = useState<TimelineDate>({
-    year: Math.round((timeline.startYear + timeline.endYear) / 2),
-    month: null,
-    day: null,
-    era: 'AD',
-  });
+  const [newDate, setNewDate] = useState<TimelineDate>(() =>
+    cursorDate((timeline.startYear + timeline.endYear) / 2, 100),
+  );
   const [createError, setCreateError] = useState('');
   useEffect(() => {
     if (!createRequest) return;
@@ -53,21 +51,9 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
   const createStory = (continueAdding: boolean) => {
     if (multi) {
       if (!parsed.length || parsed.some((row) => row.error)) return;
-      const batch: Story[] = parsed.map((row) => ({
-        id: 'st_' + crypto.randomUUID(),
-        timelineId: timeline.id,
-        authorId: currentUserId,
-        title: row.title,
-        intro: '',
-        body: '',
-        startDate: row.date!,
-        endDate: null,
-        sortKey: dateToDecimalYear(row.date!),
-        categoryId: newCategory,
-        tags: [],
-        link: '',
-        media: [],
-      }));
+      const batch = parsed.map((row) =>
+        buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, row.title, row.date!, newCategory),
+      );
       onAddStory(batch);
       onFocusStoryDate(batch[0].sortKey);
       setLines('');
@@ -83,24 +69,9 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
       setCreateError('Укажите название события.');
       return;
     }
-    const sortKey = dateToDecimalYear(newDate);
-    const story: Story = {
-      id: `st_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      timelineId: timeline.id,
-      authorId: currentUserId,
-      title: newTitle.trim(),
-      intro: '',
-      body: '',
-      startDate: { ...newDate },
-      endDate: null,
-      sortKey,
-      categoryId: timeline.categories.some((category) => category.id === newCategory) ? newCategory : '',
-      tags: [],
-      link: '',
-      media: [],
-    };
+    const story = buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, newTitle, newDate, newCategory);
     onAddStory(story);
-    onFocusStoryDate(sortKey);
+    onFocusStoryDate(story.sortKey);
     setNewTitle('');
     if (continueAdding) {
       setLastAddedTitle(story.title);

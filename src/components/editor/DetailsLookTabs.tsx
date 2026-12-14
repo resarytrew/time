@@ -1,3 +1,4 @@
+import {fromHistoricalYear,toHistoricalYear} from '../../domain/time/calendar';
 import React, { useState } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import { THEME_PRESETS } from '../../data/demoTimeline';
@@ -17,6 +18,14 @@ interface DetailsTabProps {
 
 export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, canEditMeta, onUpdateTimeline }) => {
   const [showPicker, setShowPicker] = useState(false);
+  const [editingYear, setEditingYear] = useState<{ field: 'startYear' | 'endYear'; value: string } | null>(null);
+  function editYear(field: 'startYear' | 'endYear', value: string) {
+    setEditingYear({ field, value });
+    const year = Number(value);
+    if (Number.isInteger(year) && year !== 0 && year >= -1000000 && year <= 100000) {
+      onUpdateTimeline({ [field]: fromHistoricalYear(year) });
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -52,8 +61,9 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, canEditMeta, o
           <input
             id="tl-start-year"
             type="number"
-            value={timeline.startYear}
-            onChange={(e) => onUpdateTimeline({ startYear: Number(e.target.value) || 0 })}
+            value={editingYear?.field==='startYear'?editingYear.value:toHistoricalYear(timeline.startYear)}
+            onChange={e=>editYear('startYear',e.target.value)}
+            onBlur={()=>setEditingYear(null)}
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-timeline-mono text-neutral-900 focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -64,8 +74,9 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ timeline, canEditMeta, o
           <input
             id="tl-end-year"
             type="number"
-            value={timeline.endYear}
-            onChange={(e) => onUpdateTimeline({ endYear: Number(e.target.value) || 2030 })}
+            value={editingYear?.field==='endYear'?editingYear.value:toHistoricalYear(timeline.endYear)}
+            onChange={e=>editYear('endYear',e.target.value)}
+            onBlur={()=>setEditingYear(null)}
             className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-timeline-mono text-neutral-900 focus:border-blue-500 focus:outline-none"
           />
         </div>

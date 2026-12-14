@@ -1,7 +1,10 @@
+import { resizeRange } from '../features/timeline-explorer/timelineGeometry';
+import { timeViewport, timeAt, pixelAt } from '../domain/time/TimeViewport';
+import { formatDecimalYearIndicator } from '../utils/dateUtils';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Story, TimelineData } from '../types/timeline';
-import { buildAxisColumns, computeVisibleSpan, type AxisColumn } from '../utils/timelineMath';
+import { buildAxisColumns, type AxisColumn } from '../utils/timelineMath';
 
 interface Props {
   timeline: TimelineData;
@@ -33,12 +36,13 @@ export function BottomScrubber({
   const drag = useRef<{ side: string; offset: number; edge: number } | null>(null);
   const { startYear, endYear, settings, look } = timeline;
   const total = Math.max(1, endYear - startYear);
-  const pct = (year: number) => Math.min(100, Math.max(0, ((year - startYear) / total) * 100));
+  const railView = timeViewport(startYear + total / 2, total, 100);
+  const pct = (year: number) => Math.min(100, Math.max(0, pixelAt(railView, year)));
   const left = pct(centerYear - visibleSpan / 2);
   const right = pct(centerYear + visibleSpan / 2);
   const yearAt = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    return startYear + total * Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    return timeAt(railView, 100 * Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
   };
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
@@ -48,17 +52,9 @@ export function BottomScrubber({
       onCenterYearChange(Math.max(startYear, Math.min(endYear, year - offset)));
       return;
     }
-    const dir = side === 'left' ? -1 : 1;
-    const target = Math.max(computeVisibleSpan(total, 100), dir * (year - edge));
-    const zoom = Math.max(
-      1,
-      Math.min(
-        100,
-        1 + (99 * Math.log(target / (total * 1.05))) / Math.log(computeVisibleSpan(total, 100) / (total * 1.05)),
-      ),
-    );
+    const { zoom, center } = resizeRange(total, side, edge, year);
     onZoom(zoom);
-    onCenterYearChange(edge + (dir * computeVisibleSpan(total, zoom)) / 2);
+    onCenterYearChange(center);
   };
   const rail = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -114,6 +110,7 @@ export function BottomScrubber({
           aria-valuemin={startYear}
           aria-valuemax={endYear}
           aria-valuenow={Math.round(centerYear)}
+          aria-valuetext={formatDecimalYearIndicator(centerYear, visibleSpan)}
           title="Потяните за край, чтобы изменить масштаб. Перетащите рамку для перемещения."
           onKeyDown={(e) => {
             if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -132,7 +129,7 @@ export function BottomScrubber({
             drag.current = {
               side,
               offset: pct(year) >= left && pct(year) <= right ? year - centerYear : 0,
-              edge: startYear + (total * (side === 'left' ? right : left)) / 100,
+              edge: timeAt(railView, side === 'left' ? right : left),
             };
             e.currentTarget.setPointerCapture(e.pointerId);
             if (!side) move(e);

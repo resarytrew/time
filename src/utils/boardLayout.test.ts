@@ -74,8 +74,8 @@ test('dense secondary layouts do not reuse occupied slots', () => {
 test('zoomed cursor rounds to a real calendar day and preserves precision', () => {
   const day = { year: 2024, month: 2, day: 29, era: 'AD' as const };
   assert.deepEqual(cursorDate(dateToDecimalYear(day), 0.6), day);
-  assert.equal(cursorDate(2023 + 1 / 12 + 30 / 372, 0.6).day, 28);
-  assert.deepEqual(cursorDate(-43.75, 10), { year: 44, month: 4, era: 'BC' });
+  assert.equal(cursorDate(2023 + 58 / 365, 0.6).day, 28);
+  assert.deepEqual(cursorDate(-42.75, 10), { year: 44, month: 4, era: 'BC' });
   const event = demo.stories.find((s) => s.id === 'st_gagarin')!;
   const next = shiftStory(event, 1 / 12, event.categoryId, 3);
   assert.equal(next.startDate.month, 5);

@@ -1,15 +1,17 @@
+import { useEffect, useState } from 'react';
+import { watchEditor } from '../../services/timelineService';
+import { getAccess, isLocalOnlyTimeline } from '../../domain/permissions/accessPolicy';
 import type { TimelineData } from '../../types/timeline';
-export function isLocalOnlyTimeline(tl: TimelineData): boolean {
-  return Boolean(tl.isDemo || tl.ownerId === 'guest' || tl.ownerId === 'demo');
-}
-export function getAccess(draftTimeline: TimelineData, user: { uid: string } | null, isEmbedMode: boolean) {
-  const isOwner = Boolean(isLocalOnlyTimeline(draftTimeline) || (user && draftTimeline.ownerId === user.uid));
-
-  const isGroupEditableByCurrentUser = Boolean(
-    !isOwner && user && draftTimeline.groupEditEnabled && !draftTimeline.isDemo,
-  );
-
-  const canEdit = Boolean(!isEmbedMode && (isOwner || isGroupEditableByCurrentUser));
-  const canEditTimelineMeta = Boolean(!isEmbedMode && isOwner);
-  return { isOwner, canEdit, canEditTimelineMeta };
+export { getAccess, isLocalOnlyTimeline };
+export function useAccess(t: TimelineData, user: { uid: string; emailVerified: boolean } | null, embed: boolean) {
+  const uid = !embed && user?.emailVerified && !isLocalOnlyTimeline(t) && t.ownerId !== user.uid ? user.uid : null;
+  const [membership, setMembership] = useState<{ id: string; uid: string } | null>(null);
+  useEffect(() => {
+    setMembership(null);
+    if (!uid) return;
+    return watchEditor(t.id, uid, (role) => setMembership(role ? { id: t.id, uid } : null));
+  }, [t.id, uid]);
+  const editor = membership?.id === t.id && membership.uid === uid;
+  // The live role already includes the current parent setting, even if the draft predates it.
+  return getAccess(editor ? { ...t, groupEditEnabled: true } : t, user, embed, editor ? 'editor' : null);
 }

@@ -1,3 +1,4 @@
+import {yearLabel} from '../domain/time/calendar';
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import type { TimelineData } from '../types/timeline';
@@ -44,7 +45,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ timeline, onClose }) => 
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
             <div className="absolute bottom-4 left-6 right-12">
               <p className="text-xs font-timeline-mono text-white/80">
-                {timeline.startYear} — {timeline.endYear} · {timeline.stories.length} историй
+                {yearLabel(timeline.startYear)} — {yearLabel(timeline.endYear)} · {timeline.stories.length} историй
               </p>
               <h2 className="mt-1 text-2xl font-bold text-white text-balance">
                 {timeline.title}
@@ -65,7 +66,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ timeline, onClose }) => 
           <div className="flex items-start justify-between border-b border-neutral-200 px-6 py-4">
             <div>
               <p className="text-xs font-timeline-mono text-neutral-500">
-                {timeline.startYear} — {timeline.endYear} · {timeline.stories.length} историй
+                {yearLabel(timeline.startYear)} — {yearLabel(timeline.endYear)} · {timeline.stories.length} историй
               </p>
               <h2 className="mt-1 text-2xl font-bold text-neutral-950">{timeline.title}</h2>
             </div>

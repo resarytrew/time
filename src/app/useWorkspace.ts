@@ -3,7 +3,7 @@ import { useAuth } from '../features/auth/useAuth';
 import { useDraft } from '../features/timeline-editor/useDraft';
 import { useTimelineEdits } from '../features/timeline-editor/useTimelineEdits';
 import { useSharing } from '../features/timeline-sharing/useSharing';
-import { getAccess } from '../features/timeline-sharing/access';
+import { useAccess } from '../features/timeline-sharing/access';
 import { useWorkspaceUI } from './useWorkspaceUI';
 import { useProjects, useInitialProject } from './useProjects';
 import { useProjectSave } from './useProjectSave';
@@ -39,7 +39,7 @@ export function useWorkspace() {
   const { initialDemo, requestedTimelineId, isEmbedMode } = useInitialProject();
   const draft = useDraft(initialDemo);
   const { isDirty, savedTimeline, setDraftTimeline } = draft;
-  const access = getAccess(draft.draftTimeline, user, isEmbedMode);
+  const access = useAccess(draft.draftTimeline, user, isEmbedMode);
   const ui = useWorkspaceUI(draft.draftTimeline, access.canEdit, !!pendingAction);
   const context = { user, draft, ui, access, showToast, reportError };
   const runWithUnsavedGuard = (action: () => void | Promise<void>) => {
@@ -63,7 +63,7 @@ export function useWorkspace() {
     executeAction(pendingAction);
   }
   async function saveAndContinue() {
-    if (await handleSave()) resume();
+    if ((await handleSave()) && !draft.hasPendingEdits()) resume();
   }
   function discardAndContinue() {
     setDraftTimeline(savedTimeline);

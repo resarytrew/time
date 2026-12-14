@@ -16,13 +16,14 @@ import {
   Palette,
 } from 'lucide-react';
 import type { Story } from '../../types/timeline';
-import { useTimelineViewport } from './useTimelineViewport';
+import type { TimelineViewportModel, Navigation } from './timelineGeometry';
 import { useActivities } from './useActivities';
 import type { TimelineCanvasProps } from './types';
 
 export function useCanvasTools(
   props: TimelineCanvasProps,
-  viewport: ReturnType<typeof useTimelineViewport>,
+  viewport: Pick<TimelineViewportModel, 'visibleSpan'> &
+    Pick<Navigation, 'fitRange'> & { setJumpId: (id: string) => void; jumpToAdjacentStory: (dir: -1 | 1) => void },
   activities: ReturnType<typeof useActivities>,
   sortedAllStories: Story[],
 ) {

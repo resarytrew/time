@@ -3,20 +3,19 @@ import { ChevronDown, Folder, Copy, Ellipsis, TextCursorInput, Plus, Pencil, Sca
 import type { Story, TimelineData } from '../types/timeline';
 import {
   RUSSIAN_MONTHS_SHORT,
-  dateToDecimalYear,
   formatDateRange,
   formatTimelineDate,
   formatDecimalYearIndicator,
 } from '../utils/dateUtils';
-import { buildAxisColumns } from '../utils/timelineMath';
-import { getPrimaryImage } from '../utils/mediaUtils';
-import { cursorDate, placeCards, shiftStory } from '../utils/boardLayout';
+import { boardGeometry, layoutLane } from '../features/timeline-explorer/boardGeometry';
+import { timeAt, type TimeViewport } from '../domain/time/TimeViewport';
+
+import { cursorDate, shiftStory } from '../utils/boardLayout';
 
 interface Props {
   timeline: TimelineData;
   stories: Story[];
-  start: number;
-  span: number;
+  viewport: TimeViewport;
   width: number;
   hidden: string[];
   selected: string | null;
@@ -37,8 +36,7 @@ const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(ma
 export function CategoryBoard({
   timeline,
   stories,
-  start,
-  span,
+  viewport,
   width,
   hidden,
   selected,
@@ -66,50 +64,29 @@ export function CategoryBoard({
   const cancelHold = () => window.clearTimeout(timer.current);
   useEffect(() => cancelHold, []);
   const [hoverLane, setHoverLane] = useState<string | undefined>();
-  const compact = width < 740;
-  const labelWidth = compact ? 0 : clamp(width * 0.132, 172, 224);
-  const pad = compact ? 16 : 30;
-  const inset = compact ? 0 : 48;
-  const track = Math.max(1, width - labelWidth - 2 * pad - inset);
-  const gap = compact ? 10 : clamp(track * 0.022, 16, 34);
-  const maxSize = timeline.look.spacing === 'compact' ? 200 : timeline.look.spacing === 'wide' ? 286 : 252;
-  const size = Math.min(
+  const start = viewport.start,
+    span = viewport.end - start;
+  const metrics = boardGeometry(timeline, viewport, width);
+  const {
+    compact,
+    labelWidth,
+    pad,
+    inset,
     track,
-    compact ? clamp((track - gap) / 2, 158, 216) : clamp((track - gap * 3) / 4, 172, maxSize),
-  );
-  const spacious = !compact && timeline.categories.length <= 2 && timeline.look.spacing !== 'compact';
-  const x = (year: number) => ((year - start) / span) * track;
-  const rangeStart = Math.max(timeline.startYear, start);
-  const rangeEnd = Math.min(timeline.endYear, start + span);
-  const columns = buildAxisColumns(start, start + span, Math.max(4, Math.floor(track / (span < 8 ? 78 : 85))));
-  const singleYear =
-    span < 1.25 &&
-    columns
-      .filter((c) => c.leftPct >= 0 && c.leftPct < 100)
-      .every((c) => Math.floor(c.startYear + 1e-7) === Math.floor(start + span / 2));
+    spacious,
+    x,
+    rangeStart,
+    rangeEnd,
+    columns,
+    singleYear,
+    bands,
+    periodHeight,
+  } = metrics;
   const categoryIds = new Set(timeline.categories.map((c) => c.id));
   const lanes = timeline.categories.filter((c) => !hidden.includes(c.id));
   if (stories.some((s) => !categoryIds.has(s.categoryId)) || !timeline.categories.length) {
     lanes.push({ id: '', title: 'Без категории', color: '#9fb2c9' });
   }
-  const periods = timeline.periods
-    .map((period) => ({
-      ...period,
-      from: dateToDecimalYear(period.startDate),
-      to: dateToDecimalYear(period.endDate),
-    }))
-    .filter(({ from, to }) => to >= start && from <= start + span)
-    .sort((a, b) => a.from - b.from);
-  const ends: number[] = [];
-  const bands = periods.map((period) => {
-    const left = Math.max(0, x(period.from));
-    const right = Math.min(track, x(period.to));
-    let row = ends.findIndex((end) => end <= left + 1);
-    if (row < 0) row = ends.length;
-    ends[row] = right;
-    return { ...period, left, right, row };
-  });
-
   useEffect(() => {
     if (!selected) return;
     const card = board.current?.querySelector<HTMLElement>('[data-selected="true"]');
@@ -167,7 +144,7 @@ export function CategoryBoard({
         {!compact && (
           <div className="board-summary">
             {singleYear ? (
-              formatDecimalYearIndicator(start + span / 2, 100)
+              formatDecimalYearIndicator(viewport.center, 100)
             ) : (
               <>
                 {formatDecimalYearIndicator(rangeStart, Math.max(span, 26))} –{' '}
@@ -178,7 +155,7 @@ export function CategoryBoard({
         )}
         <div className="axis">
           {bands.length > 0 && (
-            <div className="periods" style={{ height: ends.length * 29 }}>
+            <div className="periods" style={{ height: periodHeight }}>
               {bands.map((p) => (
                 <button
                   key={p.id}
@@ -208,35 +185,23 @@ export function CategoryBoard({
           <span
             style={{ transform: hover > track - 60 ? 'translateX(-85%)' : hover < 60 ? 'translateX(-15%)' : undefined }}
           >
-            {formatTimelineDate(cursorDate(start + (span * hover) / track, span))}
+            {formatTimelineDate(cursorDate(timeAt(viewport, hover), span))}
           </span>
         </div>
       )}
       <div className="board-scroll lenta-scroll">
         {!lanes.length && <p className="category-empty">Включите хотя бы одну категорию в фильтрах.</p>}
         {lanes.map((category) => {
-          const members = stories.filter((s) =>
-            category.id ? s.categoryId === category.id : !categoryIds.has(s.categoryId),
-          );
-
           const folded = collapsed.includes(category.id);
-          const groupKey = (s: Story) => JSON.stringify([category.id, s.groupName]);
-          const grouped = new Map<string, Story[]>();
-          const shown = members.filter((s) => {
-            if (!s.groupName) return true;
-            const id = groupKey(s);
-            const group = grouped.get(id) ?? [];
-            group.push(s);
-            grouped.set(id, group);
-            return !closedGroups.includes(id);
-          });
-          const visibleCount = shown.filter((s) => s.sortKey >= start && s.sortKey <= start + span).length;
-          const cardWidth =
-            spacious && visibleCount <= 3
-              ? Math.max(size, Math.min(296, (track + gap) / Math.max(1, visibleCount) - gap))
-              : size;
-          const cards = placeCards(shown, start, span, track, cardWidth, gap);
-          const rows = Math.max(1, (cards.at(-1)?.row ?? 0) + 1);
+          const { members, groups, rows, cards } = layoutLane(
+            viewport,
+            metrics,
+            stories,
+            category.id,
+            categoryIds,
+            closedGroups,
+            timeline.settings.dateFormat,
+          );
           return (
             <section
               key={category.id}
@@ -274,7 +239,7 @@ export function CategoryBoard({
                   onDoubleClick={(e) => {
                     if (!onCreate || (e.target as Element).closest('button,[data-story-card]')) return;
                     const pos = clamp(e.clientX - e.currentTarget.getBoundingClientRect().left, 0, track);
-                    onCreate(start + (pos / track) * span, category.id, span);
+                    onCreate(timeAt(viewport, pos), category.id, span);
                   }}
                 >
                   {ghost?.overLane && ghost.story.categoryId === category.id && (
@@ -287,13 +252,9 @@ export function CategoryBoard({
                         <i key={col.key} className="lane-grid" style={{ left: col.leftPct + '%' }} />
                       ),
                   )}
-                  {!!grouped.size && (
+                  {!!groups.length && (
                     <div className="lane-groups">
-                      {[...grouped].map(([id, group]) => {
-                        const from = Math.min(...group.map((s) => s.sortKey));
-                        const to = Math.max(
-                          ...group.map((s) => (s.endDate ? dateToDecimalYear(s.endDate) : s.sortKey)),
-                        );
+                      {groups.map(({ id, group, from, to }) => {
                         return (
                           <div key={id}>
                             <button
@@ -330,30 +291,16 @@ export function CategoryBoard({
                           style={{ left: hover }}
                           data-flip={hover > track - 142}
                           onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => onCreate(start + (span * hover) / track, category.id, span)}
+                          onClick={() => onCreate(timeAt(viewport, hover), category.id, span)}
                           aria-label="Добавить событие на выбранную дату"
                         >
                           <Plus size={17} />
-                          <span>{formatTimelineDate(cursorDate(start + (span * hover) / track, span))}</span>
+                          <span>{formatTimelineDate(cursorDate(timeAt(viewport, hover), span))}</span>
                         </button>
                       )}
                       {cards
                         .filter((card) => card.row === row)
-                        .map(({ story, anchor, left }, index, rowCards) => {
-                          const image = getPrimaryImage(story.media);
-                          const date = formatDateRange(story.startDate, story.endDate, timeline.settings.dateFormat);
-                          const shortDate =
-                            span > 10 && timeline.settings.dateFormat === 'auto' && !story.startDate.formatOverride;
-                          const year = formatTimelineDate({ ...story.startDate, hour: null }, 'yyyy');
-                          const label = shortDate
-                            ? year +
-                              (story.endDate && story.endDate.year !== story.startDate.year
-                                ? ' – ' + formatTimelineDate({ ...story.endDate, hour: null }, 'yyyy')
-                                : '')
-                            : date;
-                          const roomLeft = (rowCards[index + 1]?.left ?? track + gap) - gap;
-                          const extra = spacious && image ? clamp(roomLeft - left - cardWidth, 0, 112) : 0;
-                          const pin = clamp(anchor, left + 17, left + cardWidth + extra - 17);
+                        .map(({ story, anchor, left, image, date, label, pin, width }) => {
                           return (
                             <React.Fragment key={story.id}>
                               <svg className="stem" width={track} height="21" aria-hidden="true">
@@ -378,7 +325,7 @@ export function CategoryBoard({
                                     e.clientY || bounds.top + bounds.height / 2,
                                   );
                                 }}
-                                style={{ left, width: cardWidth + extra }}
+                                style={{ left, width }}
                                 data-dragging={ghost?.story.id === story.id}
                               >
                                 {renaming === story.id ? (
@@ -447,7 +394,7 @@ export function CategoryBoard({
                                         ?.closest<HTMLElement>('[data-lane]');
                                       const moved = shiftStory(
                                         story,
-                                        ((e.clientX - d.x) / track) * span,
+                                        (e.clientX - d.x) / viewport.scale,
                                         lane?.dataset.lane ?? story.categoryId,
                                         span,
                                       );

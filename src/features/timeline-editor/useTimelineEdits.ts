@@ -1,7 +1,5 @@
 import { copyStory } from '../../utils/copyStory';
-import { replaceStoryText } from '../../utils/storyText';
-import { applyStoryTags } from '../../utils/storyTags';
-import { groupCategoryStories } from '../../utils/storyGroups';
+import * as operations from '../../domain/timeline/timelineOperations';
 import type {
   Category,
   Period,
@@ -11,7 +9,7 @@ import type {
   TimelineLook,
   TimelineSettings,
 } from '../../types/timeline';
-import { dateToDecimalYear } from '../../utils/dateUtils';
+
 import type { StoryTextField } from '../../utils/storyText';
 import { sanitizeImportedTimeline } from '../timeline-import-export/importTimeline';
 import { computeInitialCenterYear } from '../timeline-explorer/timelineGeometry';
@@ -53,12 +51,7 @@ export function useTimelineEdits({
   const handleAddStory = (input: Story | Story[]) => {
     if (!canEdit) return;
     const batch = Array.isArray(input) ? input : [input];
-    setDraftTimeline((prev) => ({
-      ...prev,
-      startYear: Math.min(prev.startYear, ...batch.map((story) => Math.floor(story.sortKey))),
-      endYear: Math.max(prev.endYear, ...batch.map((story) => Math.ceil(story.sortKey))),
-      stories: [...prev.stories, ...batch],
-    }));
+    setDraftTimeline((prev) => operations.addTimelineStories(prev, batch));
     if (Array.isArray(input)) {
       setViewZoom(1);
       closeEditor();
@@ -68,62 +61,38 @@ export function useTimelineEdits({
 
   const handleUpdateStory = (updated: Story) => {
     if (!canEdit) return;
-    setDraftTimeline((prev) => ({
-      ...prev,
-      startYear: Math.min(prev.startYear, Math.floor(updated.sortKey)),
-      endYear: Math.max(
-        prev.endYear,
-        Math.ceil(updated.endDate ? Math.max(updated.sortKey, dateToDecimalYear(updated.endDate)) : updated.sortKey),
-      ),
-      stories: prev.stories.map((s) => (s.id === updated.id ? updated : s)),
-    }));
+    setDraftTimeline((prev) => operations.updateTimelineStory(prev, updated));
   };
 
   const handleDeleteStory = (storyId: string) => {
     if (!canEdit) return;
-    setDraftTimeline((prev) => ({
-      ...prev,
-      stories: prev.stories.filter((s) => s.id !== storyId),
-    }));
+    setDraftTimeline((prev) => operations.bulkStories(prev, [storyId], null));
   };
 
   const handleUpdateTimeline = (patch: Partial<TimelineData>) => {
     if (!canEditTimelineMeta) return;
-    setDraftTimeline((prev) => ({ ...prev, ...patch }));
+    setDraftTimeline((prev) => operations.updateMetadata(prev, patch));
   };
 
   const handleUpdateLook = (patch: Partial<TimelineLook>) => {
     if (patch.zoom !== undefined) setViewZoom(null);
     if (!canEditTimelineMeta) return;
-    setDraftTimeline((prev) => ({
-      ...prev,
-      look: { ...prev.look, ...patch },
-    }));
+    setDraftTimeline((prev) => operations.updateMetadata(prev, { look: patch }));
   };
 
   const handleUpdateSettings = (patch: Partial<TimelineSettings>) => {
     if (!canEditTimelineMeta) return;
-    setDraftTimeline((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
+    setDraftTimeline((prev) => operations.updateMetadata(prev, { settings: patch }));
   };
 
   const handleUpdatePrivacy = (privacy: PrivacyMode) => {
     if (!canEditTimelineMeta) return;
-    setDraftTimeline((prev) => ({ ...prev, privacy }));
+    handleUpdateTimeline({ privacy });
   };
 
   const handleChangeCategories = (categories: Category[]) => {
     if (!canEdit) return;
-    const ids = new Set(categories.map((c) => c.id));
-    setDraftTimeline((prev) => ({
-      ...prev,
-      categories,
-      stories: prev.stories.map((s) =>
-        s.categoryId && !ids.has(s.categoryId) ? { ...s, categoryId: '', groupName: '' } : s,
-      ),
-    }));
+    setDraftTimeline((prev) => operations.changeCategories(prev, categories));
   };
 
   const handleChangePeriods = (periods: Period[]) => {
@@ -131,7 +100,7 @@ export function useTimelineEdits({
     setDraftTimeline((prev) => ({ ...prev, periods }));
   };
 
-  const handleImportJson = (imported: TimelineData) => {
+  const handleImportJson = (imported: unknown) => {
     if (!canEditTimelineMeta) {
       showToast('Импортировать JSON может только владелец шкалы.');
       return;
@@ -149,61 +118,16 @@ export function useTimelineEdits({
     showToast('Лента импортирована. Для отмены нажмите Ctrl + Z.');
   };
   function onReplaceStoryText(ids: string[], field: StoryTextField, find: string, replacement: string) {
-    if (!canEdit || !ids.length || !find.trim()) return;
-    const selected = new Set(ids);
-    setDraftTimeline((prev) => ({
-      ...prev,
-      stories: prev.stories.map((story) =>
-        selected.has(story.id) ? replaceStoryText(story, field, find, replacement) : story,
-      ),
-    }));
+    if (canEdit) setDraftTimeline((prev) => operations.replaceTimelineText(prev, ids, field, find, replacement));
   }
   function onBulkTags(ids: string[], tags: string[], remove: boolean) {
-    if (!canEdit || !ids.length || !tags.length) return;
-    const selected = new Set(ids);
-    setDraftTimeline((prev) => {
-      let changed = false;
-      const stories = prev.stories.map((story) => {
-        if (!selected.has(story.id)) return story;
-        const next = applyStoryTags(story.tags, tags, remove);
-        if (next.length === story.tags.length && next.every((tag, i) => tag === story.tags[i])) return story;
-        changed = true;
-        return { ...story, tags: next };
-      });
-      return changed ? { ...prev, stories } : prev;
-    });
+    if (canEdit) setDraftTimeline((prev) => operations.bulkTags(prev, ids, tags, remove));
   }
   function onBulkStories(ids: string[], categoryId: string | null) {
-    if (
-      !canEdit ||
-      !ids.length ||
-      (categoryId && !draftTimeline.categories.some((category) => category.id === categoryId))
-    )
-      return;
-    const selected = new Set(ids);
-    setDraftTimeline((prev) => ({
-      ...prev,
-      stories:
-        categoryId === null
-          ? prev.stories.filter((story) => !selected.has(story.id))
-          : prev.stories.map((story) =>
-              selected.has(story.id) && story.categoryId !== categoryId
-                ? { ...story, categoryId, ...(story.groupName ? { groupName: '' } : {}) }
-                : story,
-            ),
-    }));
+    if (canEdit) setDraftTimeline((prev) => operations.bulkStories(prev, ids, categoryId));
   }
   function onGroupStories(categoryId: string, ids: string[], name: string, removed: string[] = []) {
-    if (!canEdit || !draftTimeline.categories.some((category) => category.id === categoryId)) return;
-    setDraftTimeline((prev) => ({
-      ...prev,
-      stories: groupCategoryStories(
-        groupCategoryStories(prev.stories, categoryId, new Set(removed), ''),
-        categoryId,
-        new Set(ids),
-        name,
-      ),
-    }));
+    if (canEdit) setDraftTimeline((prev) => operations.groupStories(prev, categoryId, ids, name, removed));
   }
   function duplicateStory(story: Story) {
     const copy = copyStory(story, user?.uid || 'guest');

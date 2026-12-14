@@ -1,5 +1,6 @@
 import type { Story, TimelineDate } from '../types/timeline';
-import { dateToDecimalYear, validDate } from './dateUtils';
+import { dateToDecimalYear, shiftDate } from '../domain/time/calendar';
+export {cursorDate} from '../domain/time/calendar';
 
 export interface CardPosition {
   story: Story;
@@ -48,31 +49,8 @@ export function placeCards(stories: Story[], start: number, span: number, width:
   return cards;
 }
 
-export function cursorDate(position: number, span: number): TimelineDate {
-  const year = Math.floor(position);
-  const part = Math.max(0, Math.min(371, Math.floor((position - year) * 372 + 1e-7)));
-  const date: TimelineDate = { year: Math.abs(year) || 1, era: year < 0 ? 'BC' : 'AD' };
-  if (span <= 25) date.month = 1 + Math.floor(part / 31);
-  if (span <= 1.2) {
-    date.day = 1 + (part % 31);
-    while (date.day > 1 && !validDate(date)) date.day--;
-  }
-  return date;
-}
-
 export function shiftStory(story: Story, years: number, categoryId: string, span = 100): Story {
-  const shift = (date: TimelineDate): TimelineDate => {
-    const signed = date.era === 'BC' ? -date.year : date.year;
-    const steps = span <= 1.2 ? 372 : span <= 25 ? 12 : 1;
-    const offset = Math.round(years * steps) / steps;
-    if (!offset) return date;
-    const position = signed + ((date.month ?? 1) - 1) / 12 + ((date.day ?? 1) - 1) / 372 + offset;
-    const moved = { ...date, ...cursorDate(position, span) };
-    if (moved.day && moved.month && !validDate(moved)) {
-      while (moved.day > 1 && !validDate(moved)) moved.day--;
-    }
-    return moved;
-  };
+const shift=(date:TimelineDate)=>shiftDate(date,years,span);
   const startDate = shift(story.startDate);
   return {
     ...story,

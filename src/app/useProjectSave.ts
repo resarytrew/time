@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { createDemoTimeline } from '../data/demoTimeline';
 import {
   fetchUserTimelines,
@@ -7,10 +7,11 @@ import {
   saveTimelineToFirestore,
 } from '../services/timelineService';
 import type { TimelineData } from '../types/timeline';
-import { dateToDecimalYear, validDate } from '../utils/dateUtils';
+import { saveTimeline, InvalidTimeline } from '../application/timeline/projects';
+
 import { isLocalOnlyTimeline } from '../features/timeline-sharing/access';
-import type { WorkspaceContext } from './workspaceTypes';
-import { syncTimelineUrl, type useProjects } from './useProjects';
+import type { WorkspaceContext, ProjectListActions } from './workspaceTypes';
+import { syncTimelineUrl } from './useProjects';
 
 export function useProjectSave(
   {
@@ -18,10 +19,10 @@ export function useProjectSave(
     draft: {
       draftTimeline,
       savedTimeline,
-      setSavedTimeline,
+      snapshot,
+      acceptSave,
+      hasPendingEdits,
       setDraftTimeline,
-      lastSyncedAtMs,
-      setLastSyncedAtMs,
       isDirty,
       changeHistory,
     },
@@ -29,77 +30,35 @@ export function useProjectSave(
     access: { canEdit, isOwner },
     showToast,
   }: WorkspaceContext,
-  { setUserTimelines, setSaveStatusText }: ReturnType<typeof useProjects>,
+  { setUserTimelines, setSaveStatusText }: ProjectListActions,
 ) {
+  const saving = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const handleSave = async (): Promise<TimelineData | null> => {
     if (isSaving || !canEdit) return null;
-    if (!draftTimeline.title.trim() || draftTimeline.endYear <= draftTimeline.startYear) {
-      showToast('Укажите название ленты и год окончания позже начала.');
-      return null;
-    }
-    const invalid = draftTimeline.stories.find(
-      (s) =>
-        !s.title.trim() ||
-        !validDate(s.startDate) ||
-        (s.endDate && (!validDate(s.endDate) || dateToDecimalYear(s.endDate) < s.sortKey)),
-    );
-    if (invalid) {
-      showToast('Проверьте название и порядок дат события «' + (invalid.title || 'Без названия') + '».');
-      openPanel('stories', invalid);
-      return null;
-    }
-    if (
-      draftTimeline.periods.some(
-        (p) =>
-          !validDate(p.startDate) ||
-          !validDate(p.endDate) ||
-          dateToDecimalYear(p.endDate) < dateToDecimalYear(p.startDate),
-      )
-    ) {
-      showToast('Проверьте даты периодов. Конец должен быть после начала.');
-      openPanel('periods');
-      return null;
-    }
+    const sent = snapshot();
+    if (saving.current) return null;
+    saving.current = true;
     setIsSaving(true);
     try {
+      const result = await saveTimeline(
+        { saveLocalTimeline, saveTimelineToFirestore },
+        sent.history.current,
+        sent.savedTimeline,
+        user,
+        sent.serverRevision,
+      );
+      const saved = result.timeline;
+      if (!acceptSave(sent, saved, result.revision)) return null;
       if (user) {
-        let toSave = draftTimeline;
         const isGroupEditorOnly = !isOwner;
-
-        // If user edited the demo/local timeline while signed in, save as their own cloud timeline.
-        if (isLocalOnlyTimeline(draftTimeline)) {
-          const newId = `tl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-          toSave = {
-            ...draftTimeline,
-            id: newId,
-            ownerId: user.uid,
-            ownerName: user.displayName || user.email?.split('@')[0] || 'Автор',
-            isDemo: false,
-            stories: draftTimeline.stories.map((s) => ({
-              ...s,
-              timelineId: newId,
-              authorId: user.uid,
-            })),
-          };
-        }
-
-        const result = await saveTimelineToFirestore(
-          toSave,
-          savedTimeline.stories,
-          user,
-          isGroupEditorOnly,
-          isLocalOnlyTimeline(draftTimeline) ? null : lastSyncedAtMs,
-        );
-        const saved = result.timeline;
-        setSavedTimeline(saved);
-        setDraftTimeline(saved);
-        setLastSyncedAtMs(result.updatedAtMs);
         setSaveStatusText(isGroupEditorOnly ? 'Сохранено (истории/категории/периоды)' : 'Сохранено в облаке');
         showToast(
-          isGroupEditorOnly
-            ? 'Сохранены истории, категории и периоды. Настройки шкалы может менять только владелец.'
-            : 'Изменения сохранены в облаке Firebase',
+          hasPendingEdits()
+            ? 'Версия сохранена. Есть более новые несохранённые изменения.'
+            : isGroupEditorOnly
+              ? 'Сохранены истории, категории и периоды. Настройки шкалы может менять только владелец.'
+              : 'Изменения сохранены в облаке Firebase',
         );
         syncTimelineUrl(saved.id);
 
@@ -111,10 +70,6 @@ export function useProjectSave(
         }
         return saved;
       } else {
-        // Guest mode: persist cleanly to localStorage
-        saveLocalTimeline(draftTimeline);
-        setSavedTimeline(draftTimeline);
-        setLastSyncedAtMs(null);
         setSaveStatusText('Сохранено локально');
         showToast('Изменения сохранены в этом браузере');
         syncTimelineUrl(draftTimeline.id);
@@ -125,12 +80,18 @@ export function useProjectSave(
         return draftTimeline;
       }
     } catch (err) {
+      if (err instanceof InvalidTimeline) {
+        if (err.issue.tab) openPanel(err.issue.tab, err.issue.story);
+        showToast(err.message);
+        return null;
+      }
       console.error('Save failed:', err);
       const message =
         err instanceof Error && err.message ? err.message : 'Не удалось сохранить изменения. Проверьте права доступа.';
       showToast(message);
       return null;
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
   };

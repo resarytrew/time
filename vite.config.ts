@@ -33,6 +33,7 @@ export default defineConfig(() => {
         output: {
           codeSplitting: {
             groups: [
+              {name: 'validation', test: /[\\/]node_modules[\\/]zod[\\/]/},
               {name: 'firestore', test: /[\\/]@firebase[\\/]firestore[\\/]/},
               {name: 'firebase-auth', test: /[\\/]@firebase[\\/]auth[\\/]/},
             ],

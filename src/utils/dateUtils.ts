@@ -1,3 +1,5 @@
+import {validDate,cursorDate} from '../domain/time/calendar';
+export {validDate,dateToDecimalYear} from '../domain/time/calendar';
 import type { DateFormatPreset, Era, TimelineDate } from '../types/timeline';
 
 export const RUSSIAN_MONTHS_NOM = [
@@ -87,17 +89,6 @@ export function parseSmartDateInput(raw: string): TimelineDate | null {
   return date && validDate(date) ? date : null;
 }
 
-export function validDate(date: TimelineDate) {
-  if (!Number.isInteger(date.year) || date.year <= 0 || date.year > (date.era === 'BC' ? 1000000 : 100000)) return false;
-  if (date.month == null) return date.day == null;
-  if (!Number.isInteger(date.month) || date.month < 1 || date.month > 12) return false;
-  if (date.day == null) return true;
-  const y = date.era === 'BC' ? 1-date.year : date.year;
-  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
-  const days = [31,leap ? 29 : 28,31,30,31,30,31,31,30,31,30,31];
-  return Number.isInteger(date.day) && date.day > 0 && date.day <= days[date.month-1];
-}
-
 function parseParts(raw: string): TimelineDate | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -117,7 +108,7 @@ function parseParts(raw: string): TimelineDate | null {
   }
 
   // Handle leading negative year like "-44"
-  if (/^-\d{1,6}$/.test(working)) {
+  if (/^-\d{1,7}$/.test(working)) {
     return {
       year: Math.abs(parseInt(working, 10)),
       month: null,
@@ -127,7 +118,7 @@ function parseParts(raw: string): TimelineDate | null {
   }
 
   // ISO format: YYYY-MM-DD (also supports 3-4+ digit years like 1066-10-14)
-  const isoMatch = working.match(/^(\d{1,6})-(\d{1,2})-(\d{1,2})$/);
+  const isoMatch = working.match(/^(\d{1,7})-(\d{1,2})-(\d{1,2})$/);
   if (isoMatch) {
     const year = parseInt(isoMatch[1], 10);
     const month = parseInt(isoMatch[2], 10);
@@ -136,7 +127,7 @@ function parseParts(raw: string): TimelineDate | null {
   }
 
   // Slash or dot format: DD/MM/YYYY or DD.MM.YYYY
-  const dmyMatch = working.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{1,6})$/);
+  const dmyMatch = working.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{1,7})$/);
   if (dmyMatch) {
     const day = parseInt(dmyMatch[1], 10);
     const month = parseInt(dmyMatch[2], 10);
@@ -145,7 +136,7 @@ function parseParts(raw: string): TimelineDate | null {
   }
 
   // Month/Year slash or dot: MM/YYYY or MM.YYYY
-  const mySlashMatch = working.match(/^(\d{1,2})[/.](\d{1,6})$/);
+  const mySlashMatch = working.match(/^(\d{1,2})[/.](\d{1,7})$/);
   if (mySlashMatch) {
     const month = parseInt(mySlashMatch[1], 10);
     const year = parseInt(mySlashMatch[2], 10);
@@ -193,7 +184,7 @@ function parseParts(raw: string): TimelineDate | null {
   }
 
   // Year only (e.g. "100", "44", "1961")
-  if (/^\d{1,6}$/.test(working)) {
+  if (/^\d{1,7}$/.test(working)) {
     return {
       year: parseInt(working, 10),
       month: null,
@@ -216,26 +207,6 @@ function lookupMonth(token: string): number | null {
   return MONTH_NAME_MAP[clean] ?? null;
 }
 
-function clampInt(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
-}
-
-/**
- * Converts a TimelineDate to a signed astronomical/continuous decimal year
- * suitable for sorting and placing along the horizontal axis.
- * BC years are negative (e.g., 44 BC => -44 + fractional year).
- */
-export function dateToDecimalYear(d: TimelineDate): number {
-  const signedYear = d.era === 'BC' ? -Math.abs(d.year) : Math.abs(d.year);
-  const monthIdx = d.month ? clampInt(d.month, 1, 12) - 1 : 0;
-  const dayOffset = d.day ? (clampInt(d.day, 1, 31) - 1) / 31 : 0;
-  const timeOffset =
-    d.hour !== null && d.hour !== undefined
-      ? (clampInt(d.hour, 0, 23) + (d.minute ?? 0) / 60) / (24 * 31)
-      : 0;
-  return signedYear + (monthIdx + dayOffset + timeOffset) / 12;
-}
-
 /**
  * Formats a single TimelineDate cleanly in Russian (respecting partial dates!).
  * If day or day+month are omitted, only the provided parts are rendered.
@@ -249,7 +220,7 @@ export function formatTimelineDate(
   const hasMonth = d.month !== null && d.month !== undefined && d.month >= 1 && d.month <= 12;
   const hasDay = hasMonth && d.day !== null && d.day !== undefined && d.day >= 1 && d.day <= 31;
 
-  let base = '';
+  let base: string;
   if (fmt === 'yyyy' || !hasMonth) {
     base = `${d.year}${eraSuffix}`;
   } else if (fmt === 'dd.MM.yyyy' && hasDay) {
@@ -286,23 +257,7 @@ export function formatDateRange(
  * into a human-friendly Russian header indicator like "Апрель 1961" or "44 до н.э.".
  */
 export function formatDecimalYearIndicator(decimalYear: number, visibleSpanYears: number): string {
-  const isBC = decimalYear < 0;
-  const absYear = Math.abs(Math.floor(decimalYear));
-  const frac = decimalYear - Math.floor(decimalYear);
-  const eraSuffix = isBC ? ' до н.э.' : '';
-
-  if (visibleSpanYears > 25) {
-    return `${absYear || 1}${eraSuffix}`;
-  }
-
-  const monthIdx = clampInt(Math.floor(frac * 12), 0, 11);
-  if (visibleSpanYears <= 1.2) {
-    const monthFrac = frac * 12 - monthIdx;
-    const day = clampInt(Math.floor(monthFrac * 31) + 1, 1, 31);
-    return `${day} ${RUSSIAN_MONTHS_GEN[monthIdx]} ${absYear}${eraSuffix}`;
-  }
-
-  return `${RUSSIAN_MONTHS_NOM[monthIdx]} ${absYear}${eraSuffix}`;
+  return formatTimelineDate(cursorDate(decimalYear,visibleSpanYears));
 }
 
 export function timelineDateToHtmlInput(d: TimelineDate | null): string {

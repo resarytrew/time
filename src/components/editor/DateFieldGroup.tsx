@@ -52,7 +52,7 @@ export const DateFieldGroup: React.FC<DateFieldGroupProps> = ({
     }
 
     // If user typed/pasted a full date (e.g., "14 Oct 1066", "14/10/1066", "1066-10-14", "18.03.1965")
-    if (/[\/\.\-\s]/.test(trimmed) || trimmed.length > 2) {
+    if (/[/.\s-]/.test(trimmed) || trimmed.length > 2) {
       const parsed = parseSmartDateInput(trimmed);
       if (parsed) {
         onChange({

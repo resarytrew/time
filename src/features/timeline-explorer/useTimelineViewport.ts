@@ -1,8 +1,10 @@
+import { boardWidth } from './boardGeometry';
+import { panViewport, type TimeViewport } from '../../domain/time/TimeViewport';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDecimalYearIndicator } from '../../utils/dateUtils';
 import type { useTimelineFilters } from './useTimelineFilters';
 import type { TimelineCanvasProps } from './types';
-import { getViewport, layoutTimeline, zoomForRange, clampYear, zoomAt, panByPixels } from './timelineGeometry';
+import { getViewport, layoutTimeline, zoomForRange, clampYear, wheelViewport, wheelPan } from './timelineGeometry';
 
 export function useTimelineViewport(
   { timeline, centerYear: requestedYear, onCenterYearChange, onZoomChange }: TimelineCanvasProps,
@@ -11,7 +13,7 @@ export function useTimelineViewport(
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageWidth, setStageWidth] = useState(1000);
   const [dragging, setDragging] = useState(false);
-  const dragStartRef = useRef<{ x: number; startCenter: number } | null>(null);
+  const dragStartRef = useRef<{ x: number; window: TimeViewport } | null>(null);
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -25,8 +27,12 @@ export function useTimelineViewport(
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
+  const widthPx =
+    timeline.look.layout === 'categories' && timeline.look.viewMode === '2d'
+      ? boardWidth(stageWidth).track
+      : stageWidth;
   const viewport = useMemo(
-    () => getViewport(timeline, requestedYear),
+    () => getViewport(timeline, requestedYear, widthPx),
     [
       timeline.startYear,
       timeline.endYear,
@@ -34,6 +40,7 @@ export function useTimelineViewport(
       timeline.look.zoom,
       timeline.look.viewMode,
       requestedYear,
+      widthPx,
     ],
   );
   const { categoryBoard, centerYear, visibleSpan, viewStart, totalSpan } = viewport;
@@ -53,14 +60,7 @@ export function useTimelineViewport(
   );
   const clampCenter = (year: number) => clampYear(timeline.startYear, timeline.endYear, year);
   const centerIndicator = formatDecimalYearIndicator(centerYear, visibleSpan);
-  const snapshot = {
-    centerYear,
-    visibleSpan,
-    totalSpan,
-    startYear: timeline.startYear,
-    endYear: timeline.endYear,
-    zoom: timeline.look.zoom,
-  };
+  const snapshot = { viewport, startYear: timeline.startYear, endYear: timeline.endYear, zoom: timeline.look.zoom };
   const latestRef = useRef(snapshot);
   latestRef.current = snapshot;
 
@@ -73,15 +73,14 @@ export function useTimelineViewport(
     )
       return;
     setDragging(true);
-    dragStartRef.current = { x: e.clientX, startCenter: centerYear };
+    dragStartRef.current = { x: e.clientX, window: viewport.window };
     (e.target as Element).setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging || !dragStartRef.current || !stageRef.current) return;
-    const width = stageRef.current.querySelector('.lane-body')?.clientWidth || stageRef.current.clientWidth || 1000;
-    const dx = e.clientX - dragStartRef.current.x;
-    onCenterYearChange(clampCenter(panByPixels(dragStartRef.current.startCenter, dx, width, visibleSpan)));
+    const drag = dragStartRef.current;
+    onCenterYearChange(clampCenter(panViewport(drag.window, e.clientX - drag.x).center));
   };
 
   const handlePointerUp = () => {
@@ -94,18 +93,17 @@ export function useTimelineViewport(
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as Element).closest('.timeline-index,.timeline-compare,.periods')) return;
-      const { centerYear: cy, visibleSpan: vs, totalSpan: ts, startYear, endYear, zoom } = latestRef.current;
+      const { viewport: view, startYear, endYear, zoom } = latestRef.current;
       const clamp = (y: number) => clampYear(startYear, endYear, y);
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         e.preventDefault();
-        const shift = (e.deltaX / 600) * vs;
-        onCenterYearChange(clamp(cy + shift));
+        onCenterYearChange(clamp(wheelPan(view.window, e.deltaX, true).center));
       } else if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const nextZoom = Math.max(1, Math.min(100, zoom + (e.deltaY < 0 ? 6 : -6)));
         const area = el.querySelector('.lane-body')?.getBoundingClientRect() ?? el.getBoundingClientRect();
-        onCenterYearChange(clamp(zoomAt(cy, vs, ts, nextZoom, (e.clientX - area.left) / area.width)));
-        onZoomChange(nextZoom);
+        const next = wheelViewport(view, zoom, e.deltaY, e.clientX - area.left);
+        onCenterYearChange(clamp(next.window.center));
+        onZoomChange(next.zoom);
       } else {
         if (
           (e.target as Element | null)?.closest(
@@ -115,8 +113,7 @@ export function useTimelineViewport(
           return;
         // Vertical scroll pans the timeline.
         e.preventDefault();
-        const shift = (e.deltaY / 700) * vs;
-        onCenterYearChange(clamp(cy + shift));
+        onCenterYearChange(clamp(wheelPan(view.window, e.deltaY, false).center));
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -140,11 +137,11 @@ export function useTimelineViewport(
       return;
     }
     if (dir === 1) {
-      const next = sortedAllStories.find((s) => s.sortKey > centerYear + 0.001) ?? sortedAllStories[0];
+      const next = sortedAllStories.find((s) => s.sortKey > centerYear) ?? sortedAllStories[0];
       onCenterYearChange(next.sortKey);
     } else {
       const prev =
-        [...sortedAllStories].reverse().find((s) => s.sortKey < centerYear - 0.001) ??
+        [...sortedAllStories].reverse().find((s) => s.sortKey < centerYear) ??
         sortedAllStories[sortedAllStories.length - 1];
       onCenterYearChange(prev.sortKey);
     }
@@ -156,6 +153,7 @@ export function useTimelineViewport(
   const zoom = timeline.look.zoom;
   const zoomLabel = Math.round((100 * totalSpan * 1.05) / visibleSpan) + '%';
   return {
+    window: viewport.window,
     stageRef,
     stageWidth,
     dragging,

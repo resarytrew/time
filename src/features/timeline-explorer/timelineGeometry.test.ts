@@ -1,9 +1,13 @@
+import { boardGeometry, boardWidth, layoutLane } from './boardGeometry';
+import { wheelViewport, resizeRange } from './timelineGeometry';
+import { timeAt } from '../../domain/time/TimeViewport';
+import { timeViewport, zoomViewport, panViewport } from '../../domain/time/TimeViewport';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDemoTimeline } from '../../data/demoTimeline';
 import { computeVisibleSpan } from '../../utils/timelineMath';
 import { filterStories } from './filterStories';
-import { getViewport, layoutTimeline, clampYear, panByPixels, zoomAt, zoomForRange } from './timelineGeometry';
+import { getViewport, layoutTimeline, clampYear, zoomForRange } from './timelineGeometry';
 
 test('category board clamps to project bounds while linear view follows the requested year', () => {
   const t = createDemoTimeline();
@@ -18,9 +22,9 @@ test('category board clamps to project bounds while linear view follows the requ
 
 test('wheel zoom preserves the date under the cursor and drag uses visible width', () => {
   const span = computeVisibleSpan(100, 10);
-  const next = zoomAt(1950, span, 100, 16, 0.75);
+  const next = zoomViewport(timeViewport(1950, span, 800), span / computeVisibleSpan(100, 16), 600).center;
   assert.ok(Math.abs(next + computeVisibleSpan(100, 16) * 0.25 - (1950 + span * 0.25)) < 1e-9);
-  assert.equal(panByPixels(1950, 200, 800, 40), 1940);
+  assert.equal(panViewport(timeViewport(1950, 40, 800), 200).center, 1940);
   assert.equal(clampYear(1900, 2000, 2010), 2005);
   assert.equal(clampYear(1900, 2000, 1800), 1895);
 });
@@ -62,4 +66,24 @@ test('filters combine text, tags and excluded categories without reordering the 
   ];
   assert.deepEqual(filterStories(stories, ['one'], ' tag '), [stories[1]]);
   assert.deepEqual(filterStories(stories, [], ' '), stories);
+});
+
+test('board uses the same track for pointer conversion, group range and card anchors', () => {
+  const t = createDemoTimeline();
+  const width = 1200;
+  const v = getViewport(t, 1990, boardWidth(width).track);
+  const metrics = boardGeometry(t, v.window, width);
+  const category = t.stories[0].categoryId;
+  const stories = [{ ...t.stories[0], groupName: 'group' }];
+  const lane = (closed: string[]) =>
+    layoutLane(v.window, metrics, stories, category, new Set([category]), closed, 'auto');
+  const visible = lane([]);
+  assert.ok(Math.abs(timeAt(v.window, visible.cards[0].anchor) - stories[0].sortKey) < 1e-8);
+  assert.equal(visible.groups[0].from, stories[0].sortKey);
+  assert.equal(lane([visible.groups[0].id]).cards.length, 0);
+  const next = wheelViewport(v, 1, -1, 240);
+  assert.equal(next.zoom, 7);
+  assert.ok(Math.abs(timeAt(v.window, 240) - timeAt(next.window, 240)) < 1e-8);
+  const resized = resizeRange(100, 'left', 2000, 1980);
+  assert.ok(Math.abs(resized.center - 1990) < 1e-8);
 });

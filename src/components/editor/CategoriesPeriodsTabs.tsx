@@ -1,3 +1,4 @@
+import {yearDate} from '../../domain/time/calendar';
 import React, { useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import type { Category, Period, TimelineData } from '../../types/timeline';
@@ -145,8 +146,8 @@ export const PeriodsTab: React.FC<PeriodsTabProps> = ({ timeline, onChangePeriod
     const next: Period = {
       id: `per_${Date.now().toString(36)}`,
       title: 'Новый период',
-      startDate: { year: mid - 3, month: 1, day: 1, era: 'AD' },
-      endDate: { year: mid + 3, month: 12, day: 31, era: 'AD' },
+      startDate: { ...yearDate(mid-3),month:1,day:1 },
+      endDate: { ...yearDate(mid+3),month:12,day:31 },
       color: DEFAULT_COLORS[timeline.periods.length % DEFAULT_COLORS.length],
       description: '',
     };

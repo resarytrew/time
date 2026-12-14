@@ -53,7 +53,7 @@ interface EditorPanelProps {
   onToggleGroupEdit: (enabled: boolean) => void;
   onSaveGroupCode: (code: string) => Promise<void>;
   onRemoveEditor: (uid: string) => Promise<void>;
-  onImportJson: (imported: TimelineData) => void;
+  onImportJson: (imported: unknown) => void;
   onRefreshFromCloud: () => Promise<void>;
 }
 

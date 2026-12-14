@@ -57,7 +57,7 @@ service cloud.firestore {
     function isActiveGroupEditor(timelineId, tlData) {
       return isVerified()
         && tlData.groupEditEnabled == true
-        && exists(editorPath(timelineId, request.auth.uid));
+        && get(editorPath(timelineId, request.auth.uid)).data.role == 'editor';
     }
 
     function canReadTimeline(timelineId) {
@@ -69,13 +69,12 @@ service cloud.firestore {
       );
     }
 
+    // Every story mutation participates in the same commit as the parent.
     function canWriteTimelineStories(timelineId) {
-      return isVerified()
-        && timelineExists(timelineId)
-        && (
-          isTimelineOwnerData(getTimeline(timelineId))
-          || isActiveGroupEditor(timelineId, getTimeline(timelineId))
-        );
+      let after = getAfter(timelinePath(timelineId)).data;
+      let previous = timelineExists(timelineId) ? getTimeline(timelineId).get('revision', 0) : 0;
+      return after.revision == previous + 1
+        && (isTimelineOwnerData(after) || isActiveGroupEditor(timelineId, after));
     }
 
     // --- Entity Validation Blueprints ---
@@ -103,8 +102,10 @@ service cloud.firestore {
           'id', 'ownerId', 'ownerName', 'title', 'intro', 'about', 'introImage',
           'opensAt', 'startYear', 'endYear', 'privacy', 'groupEditEnabled',
           'look', 'settings', 'categories', 'periods',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt', 'revision', 'timeSystem'
         ])
+        && data.revision is int && data.revision > 0
+        && data.get('timeSystem', 'astronomical-v1') == 'astronomical-v1'
         && data.id == timelineId
         && isValidId(data.id)
         && isValidId(data.ownerId)
@@ -115,7 +116,7 @@ service cloud.firestore {
         && data.introImage is string && data.introImage.size() <= 1000
         && data.opensAt in ['first', 'last', 'start', 'today']
         && data.startYear is number && data.startYear >= -1000000 && data.startYear <= 100000
-        && data.endYear is number && data.endYear >= -1000000 && data.endYear <= 100000
+        && data.endYear is number && data.endYear >= -1000000 && data.endYear <= 100001 && data.endYear > data.startYear
         && data.privacy in ['public', 'unlisted', 'private']
         && data.groupEditEnabled is bool
         && data.look is map && data.look.keys().size() <= 20
@@ -206,7 +207,8 @@ service cloud.firestore {
     // 2. Timelines
     match /timelines/{timelineId} {
       allow get: if isValidId(timelineId) && (
-        existing().privacy == 'public'
+        (isVerified() && !timelineExists(timelineId))
+        || existing().privacy == 'public'
         || existing().privacy == 'unlisted'
         || isTimelineOwnerData(existing())
         || (isSignedIn() && exists(editorPath(timelineId, request.auth.uid)))
@@ -220,6 +222,7 @@ service cloud.firestore {
       allow create: if isVerified()
         && isValidId(timelineId)
         && isValidTimeline(incoming(), timelineId)
+        && incoming().revision == 1
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -228,6 +231,7 @@ service cloud.firestore {
         && isValidId(timelineId)
         && isValidTimeline(incoming(), timelineId)
         && incoming().id == existing().id
+        && incoming().revision == existing().get('revision', 0) + 1
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -238,14 +242,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'ownerName', 'title', 'intro', 'about', 'introImage',
               'opensAt', 'startYear', 'endYear', 'privacy', 'groupEditEnabled',
-              'look', 'settings', 'categories', 'periods', 'updatedAt'
+              'look', 'settings', 'categories', 'periods', 'updatedAt','revision','timeSystem'
             ])
           )
           ||
           // Action 2: Active group editor may update categories/periods only
           (
             isActiveGroupEditor(timelineId, existing())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'periods', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'periods', 'updatedAt','revision'])
           )
         );
 

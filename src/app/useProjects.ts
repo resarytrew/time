@@ -1,5 +1,6 @@
 import { useEffectEvent, useEffect, useMemo, useState } from 'react';
-import { createBlankTimeline, createDemoTimeline } from '../data/demoTimeline';
+import { createTimeline, openProject } from '../application/timeline/projects';
+import { createDemoTimeline } from '../data/demoTimeline';
 import {
   deleteLocalTimeline,
   deleteTimelineFromFirestore,
@@ -50,7 +51,7 @@ export function useInitialProject() {
 export function useProjects(
   {
     user,
-    draft: { draftTimeline, savedTimeline, setSavedTimeline, setDraftTimeline, setLastSyncedAtMs, isDirty },
+    draft: { draftTimeline, savedTimeline, activateDraft, snapshot, isDirty },
     ui: { setCenterYear, setSelectedStoryId, setModalStoryId, setActiveTab },
     reportError,
     showToast,
@@ -66,10 +67,8 @@ export function useProjects(
   });
   const [saveStatusText, setSaveStatusText] = useState('Сохранено');
 
-  function activate(timeline: TimelineData, timestamp: number | null, status?: string) {
-    setSavedTimeline(timeline);
-    setDraftTimeline(timeline);
-    setLastSyncedAtMs(timestamp);
+  function activate(timeline: TimelineData, revision: number | null, status?: string) {
+    activateDraft(timeline, revision);
     setCenterYear(computeInitialCenterYear(timeline));
     setSelectedStoryId(null);
     setModalStoryId(null);
@@ -122,10 +121,10 @@ export function useProjects(
     let cancelled = false;
     (async () => {
       try {
-        const fetched = await fetchTimelineWithStories(requestedTimelineId);
+        const fetched = await openProject(fetchTimelineWithStories, requestedTimelineId);
         if (cancelled) return;
         if (fetched) {
-          openLinked(fetched.timeline, fetched.updatedAtMs);
+          openLinked(fetched.timeline, fetched.revision);
         } else {
           showToast('Шкала по ссылке не найдена или недоступна.');
           syncTimelineUrl(null);
@@ -155,12 +154,12 @@ export function useProjects(
           return;
         }
 
-        const full = await fetchTimelineWithStories(tl.id);
+        const full = await openProject(fetchTimelineWithStories, tl.id);
         if (!full) {
           showToast('Шкала не найдена или у вас нет доступа.');
           return;
         }
-        activate(full.timeline, full.updatedAtMs, 'Сохранено в облаке');
+        activate(full.timeline, full.revision, 'Сохранено в облаке');
       } catch (err) {
         reportError(err, 'Не удалось открыть выбранную шкалу.');
       }
@@ -169,33 +168,22 @@ export function useProjects(
 
   const handleCreateTimeline = (title: string, startYear: number, endYear: number) => {
     runWithUnsavedGuard(async () => {
-      const ownerId = user?.uid || 'guest';
-      const ownerName = user?.displayName || user?.email?.split('@')[0] || 'Гость';
-      const created = { ...createBlankTimeline(ownerId, ownerName, title), startYear, endYear };
-      if (!user) saveLocalTimeline(created);
-      setSavedTimeline(created);
-      setDraftTimeline(created);
-      setCenterYear(computeInitialCenterYear(created));
-      setSelectedStoryId(null);
-      setModalStoryId(null);
-      setActiveTab('stories');
+      const initial = snapshot();
+      const created = createTimeline(user, title, startYear, endYear);
       if (!user) {
-        setLastSyncedAtMs(null);
-        setUserTimelines((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
-        setSaveStatusText('Сохранено локально');
-        syncTimelineUrl(created.id);
-        showToast(`Создана шкала «${title}»`);
+        saveLocalTimeline(created);
+        activate(created, null, 'Сохранено локально');
+        setActiveTab('stories');
+        setUserTimelines((prev) => [created, ...prev]);
+        showToast('Создана шкала «' + title + '»');
         return;
       }
-
       try {
         const result = await saveTimelineToFirestore(created, [], user, false, null);
-        const saved = result.timeline;
-        setSavedTimeline(saved);
-        setDraftTimeline(saved);
-        setLastSyncedAtMs(result.updatedAtMs);
-        setSaveStatusText('Сохранено в облаке');
-        syncTimelineUrl(saved.id);
+        if (snapshot() === initial) {
+          activate(result.timeline, result.revision, 'Сохранено в облаке');
+          setActiveTab('stories');
+        }
         try {
           const list = await fetchUserTimelines(user.uid);
           setUserTimelines([createDemoTimeline(), ...list]);
@@ -204,13 +192,7 @@ export function useProjects(
         }
         showToast(`Создана шкала «${title}»`);
       } catch (err) {
-        // Keep the draft so the user can retry; mark baseline as unsaved.
-        setSavedTimeline({ ...created, stories: [] });
-        setDraftTimeline(created);
-        setLastSyncedAtMs(null);
-        setSaveStatusText('Не сохранено');
-        syncTimelineUrl(null);
-        reportError(err, 'Шкала создана, но не сохранена в облаке. Нажмите «Сохранить», чтобы повторить попытку.');
+        reportError(err, 'Не удалось создать шкалу в облаке. Попробуйте ещё раз.');
       }
     });
   };
@@ -254,12 +236,12 @@ export function useProjects(
       return;
     }
     try {
-      const full = await fetchTimelineWithStories(draftTimeline.id);
+      const full = await openProject(fetchTimelineWithStories, draftTimeline.id);
       if (!full) {
         showToast('Шкала не найдена или недоступна.');
         return;
       }
-      activate(full.timeline, full.updatedAtMs, 'Сохранено в облаке');
+      activate(full.timeline, full.revision, 'Сохранено в облаке');
       showToast('Данные шкалы обновлены из облака.');
     } catch (err) {
       reportError(err, 'Не удалось обновить шкалу из облака.');
@@ -270,9 +252,9 @@ export function useProjects(
     if (!user) return 'Сначала войдите через Google.';
     try {
       await joinTimelineAsEditor(timelineId, code, user);
-      const full = await fetchTimelineWithStories(timelineId);
+      const full = await openProject(fetchTimelineWithStories, timelineId);
       if (!full) return 'Шкала с таким ID не найдена или недоступна.';
-      activate(full.timeline, full.updatedAtMs, 'Сохранено в облаке');
+      activate(full.timeline, full.revision, 'Сохранено в облаке');
       showToast('Вы присоединились к групповому редактированию!');
       return null;
     } catch (err) {

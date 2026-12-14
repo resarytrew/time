@@ -1,3 +1,4 @@
+import {yearLabel,yearDate} from '../domain/time/calendar';
 import type { Category, Period, Story, TimelineData, TimelineLayoutMode } from '../types/timeline';
 import { dateToDecimalYear, RUSSIAN_MONTHS_SHORT } from './dateUtils';
 
@@ -92,23 +93,27 @@ export function buildAxisColumns(
   const lastIndex = Math.ceil(viewEnd / step) + 1;
   const columns: AxisColumn[] = [];
 
+  const boundary = (index: number) => {
+    if (step >= 1) return index * step;
+    const month = Math.round(index * step * 12);
+    return dateToDecimalYear({ ...yearDate(Math.floor(month / 12)), month: ((month % 12) + 12) % 12 + 1 });
+  };
   for (let idx = firstIndex; idx <= lastIndex; idx++) {
-    const colStart = idx * step;
-    const colEnd = (idx + 1) * step;
+    const colStart = boundary(idx);
+    const colEnd = boundary(idx + 1);
     const leftPct = ((colStart - viewStart) / span) * 100;
     const widthPct = ((colEnd - colStart) / span) * 100;
 
     if (leftPct + widthPct < -10 || leftPct > 110) continue;
 
-    let label = '';
-    let isMajor = false;
+    let label: string;
+    let isMajor: boolean;
 
     if (step < 1) {
       const yearInt = Math.floor(colStart + 1e-6);
-      const frac = colStart - yearInt;
-      const monthIdx = Math.round(frac * 12) % 12;
+      const monthIdx = ((Math.round(idx * step * 12) % 12) + 12) % 12;
       if (monthIdx === 0) {
-        label = yearInt < 0 ? `${Math.abs(yearInt)} до н.э.` : `${yearInt}`;
+        label = yearLabel(yearInt);
         isMajor = true;
       } else {
         label = RUSSIAN_MONTHS_SHORT[monthIdx] ?? '';
@@ -116,7 +121,7 @@ export function buildAxisColumns(
       }
     } else {
       const yearInt = Math.round(colStart);
-      label = yearInt < 0 ? `${Math.abs(yearInt)} до н.э.` : `${yearInt}`;
+      label = yearLabel(yearInt);
       isMajor = yearInt % (step * 5) === 0 || step >= 10;
     }
 
@@ -177,7 +182,7 @@ export function layoutStories2D(
     const categoryColor = catInfo?.cat.color ?? primaryColor;
     const categoryTitle = catInfo?.cat.title ?? 'Без категории';
 
-    let chosenLane = 0;
+    let chosenLane: number;
     if (layout === 'categories') {
       chosenLane = catInfo ? catInfo.idx : 0;
     } else {
