@@ -1,1 +1,16 @@
-{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8089},"ui":{"enabled":false}}}
+{
+  "firestore": [
+    {
+      "database": "ai-studio-4a99b60a-0d44-46d4-9a28-aa1de5b7b0c6",
+      "rules": "firestore.rules"
+    }
+  ],
+  "emulators": {
+    "firestore": {
+      "port": 8089
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}
