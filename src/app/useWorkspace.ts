@@ -35,7 +35,22 @@ export function useWorkspace() {
     },
     [reportError],
   );
-  const { user, authReady, handleSignIn, handleSignOut } = useAuth(showToast);
+  const {
+    user,
+    authReady,
+    authVersion,
+    authDialogOpen,
+    handleSignIn,
+    closeAuthDialog,
+    handleGoogleSignIn,
+    handleEmailSignIn,
+    handleEmailRegister,
+    handlePasswordReset,
+    handleResendVerification,
+    handleCheckVerification,
+    handleLinkPassword,
+    handleSignOut,
+  } = useAuth(showToast);
   const { initialDemo, requestedTimelineId, isEmbedMode } = useInitialProject();
   const draft = useDraft(initialDemo);
   const { isDirty, savedTimeline, setDraftTimeline } = draft;
@@ -50,7 +65,7 @@ export function useWorkspace() {
     }
   };
 
-  const projects = useProjects(context, authReady, requestedTimelineId, runWithUnsavedGuard);
+  const projects = useProjects(context, authReady, requestedTimelineId, runWithUnsavedGuard, authVersion);
   const { handleSave, handleUndo, isSaving } = useProjectSave(context, projects);
   const sharing = useSharing(context, handleSave);
   const edits = useTimelineEdits(context);
@@ -71,7 +86,16 @@ export function useWorkspace() {
   }
   return {
     user,
+    authDialogOpen,
     handleSignIn,
+    closeAuthDialog,
+    handleGoogleSignIn,
+    handleEmailSignIn,
+    handleEmailRegister,
+    handlePasswordReset,
+    handleResendVerification,
+    handleCheckVerification,
+    handleLinkPassword,
     handleSignOut,
     isEmbedMode,
     toastMessage,
