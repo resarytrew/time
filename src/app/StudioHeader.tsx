@@ -148,7 +148,7 @@ export function StudioHeader({ workspace, create }: { workspace: HeaderModel; cr
                 <hr />
                 <button onClick={() => (user ? setTimelinesModalMode('account') : void handleSignIn())}>
                   {user ? <UserRound /> : <LogIn />}
-                  {user ? 'Мой аккаунт' : 'Войти через Google'}
+                  {user ? 'Мой аккаунт' : 'Войти'}
                 </button>
                 {user && (
                   <button onClick={() => runWithUnsavedGuard(handleSignOut)}>
