@@ -198,19 +198,30 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
               </p>
               <p className="text-xs text-neutral-500 mt-0.5">
                 {user
-                  ? `${user.email} · Ваши ленты синхронизируются в облаке Firebase`
-                  : 'Войдите через Google, чтобы сохранять шкалы в облаке и редактировать их с классом или командой.'}
+                  ? user.emailVerified
+                    ? `${user.email} · Ваши ленты синхронизируются в облаке Firebase`
+                    : `${user.email} · Подтвердите адрес почты для сохранения лент`
+                  : 'Войдите через Google или почту, чтобы сохранять шкалы в облаке и редактировать их с командой.'}
               </p>
             </div>
             {user ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Выйти
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  {user.emailVerified ? 'Способы входа' : 'Подтвердить почту'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Выйти
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -218,7 +229,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                Войти через Google
+                Войти или зарегистрироваться
               </button>
             )}
           </div>
