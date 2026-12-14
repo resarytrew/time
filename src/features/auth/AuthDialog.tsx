@@ -107,7 +107,7 @@ export function AuthDialog({
         setMessage('Если аккаунт существует, письмо для восстановления пароля отправлено.');
         return;
       }
-      if (password.length < 8) {
+      if ((user || mode === 'register') && password.length < 8) {
         setError('Используйте пароль не короче 8 символов.');
         return;
       }
@@ -217,7 +217,7 @@ export function AuthDialog({
             {mode !== 'reset' && (
               <label className="block text-xs font-semibold text-neutral-700">
                 {user ? 'Новый пароль' : 'Пароль'}
-                <input type="password" required minLength={8} autoComplete={!user && mode === 'login' ? 'current-password' : 'new-password'}
+                <input type="password" required minLength={!user && mode === 'login' ? 1 : 8} autoComplete={!user && mode === 'login' ? 'current-password' : 'new-password'}
                   value={password} onChange={(event) => setPassword(event.target.value)}
                   className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none" />
               </label>
