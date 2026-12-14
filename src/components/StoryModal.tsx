@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Music,
   Pencil,
+  Tag,
   X,
 } from 'lucide-react';
 import type { Category, Story, TimelineSettings } from '../types/timeline';
@@ -65,42 +66,17 @@ export const StoryModal: React.FC<StoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={story.title}
-      className="story-modal fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="story-modal fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-2.5 backdrop-blur-sm sm:p-5"
       onClick={onClose}
     >
       <div
-        className="relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-white/10 bg-white text-neutral-900 shadow-2xl"
+        className={`flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-2xl border bg-white text-neutral-900 shadow-2xl ${activeMedia ? 'max-w-[70rem]' : 'max-w-2xl'}`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Accent Hairline */}
-        <div
-          className="h-1.5 w-full shrink-0"
-          style={{ backgroundColor: category?.color || '#7c5cbf' }}
-        />
-
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-6 py-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-              <span className="font-timeline-mono font-medium text-neutral-700">
-                {formatDateRange(story.startDate, story.endDate, settings.dateFormat)}
-              </span>
-              {category && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-medium text-neutral-700">{category.title}</span>
-                </>
-              )}
-              {story.tags.length > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{story.tags.join(', ')}</span>
-                </>
-              )}
-            </div>
-            <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 text-balance">
-              {story.title}
-            </h2>
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-neutral-200 py-2 pr-2 pl-4 sm:py-3 sm:pr-4 sm:pl-6">
+          <div className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
+            {category && <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />}
+            <span className="line-clamp-2" title={category?.title}>{category?.title || 'Событие'}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -111,9 +87,10 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   onClose();
                   onEdit(story);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 whitespace-nowrap"
+                aria-label="Редактировать событие"
+                className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-full text-sm font-semibold text-neutral-700 hover:bg-neutral-100 sm:px-3"
               >
-                <Pencil className="h-3.5 w-3.5" aria-label="Редактировать событие" />
+                <Pencil className="size-4" />
                 <span className="hidden sm:inline">Редактировать</span>
               </button>
             )}
@@ -121,22 +98,20 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Закрыть окно истории"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
+              className="flex size-9 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
             >
-              <X className="h-4 w-4" />
+              <X className="size-5" />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 lenta-scroll">
-          {/* Media Stage */}
+        <div className={`lenta-scroll min-h-0 overflow-y-auto overscroll-contain ${activeMedia ? 'md:grid md:grid-cols-2 md:grid-rows-1' : ''}`}>
           {activeMedia && (
-            <div className="mb-5">
+            <figure className="lenta-scroll min-w-0 p-4 pb-0 sm:p-6 sm:pb-0 md:overflow-y-auto md:pr-4 md:pb-6">
               <div className="overflow-hidden rounded-lg bg-[#101419]">
                 {activeMedia.type === 'image' && (
                   imgError[activeMedia.id] ? (
-                    <div className="flex h-64 flex-col items-center justify-center gap-2 bg-neutral-900 text-neutral-400">
+                    <div className="flex aspect-video flex-col items-center justify-center gap-2 p-4 text-center text-neutral-400">
                       <ImageIcon className="h-8 w-8" />
                       <span className="text-xs">Изображение недоступно по указанному адресу</span>
                     </div>
@@ -148,7 +123,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                       onError={() =>
                         setImgError((prev) => ({ ...prev, [activeMedia.id]: true }))
                       }
-                      className="max-h-[380px] w-full object-contain"
+                      className="max-h-[40dvh] w-full object-contain md:max-h-[min(60dvh,32rem)]"
                     />
                   )
                 )}
@@ -180,18 +155,18 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                       <video
                         controls
                         src={parsed.embedUrl}
-                        className="max-h-[380px] w-full rounded"
+                        className="max-h-[50dvh] w-full rounded"
                       >
                         Ваш браузер не поддерживает воспроизведение этого видеоформата.
                       </video>
                       {parsed.originalUrl.toLowerCase().endsWith('.avi') && (
-                        <p className="mt-2 px-2 pb-1 text-xs text-neutral-300">
+                        <p className="mt-2 px-2 pb-1 text-xs text-neutral-600">
                           Формат AVI поддерживается не всеми браузерами —{' '}
                           <a
                             href={parsed.originalUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="underline text-indigo-300"
+                            className="underline text-indigo-700"
                           >
                             открыть видеофайл напрямую
                           </a>
@@ -204,7 +179,7 @@ export const StoryModal: React.FC<StoryModalProps> = ({
 
                 {activeMedia.type === 'audio' && (
                   <div className="flex flex-col items-center justify-center gap-3 px-6 py-8 text-white">
-                    <Music className="h-8 w-8 text-indigo-300" />
+                    <Music className="h-8 w-8 text-neutral-500" />
                     <audio controls src={activeMedia.url} className="w-full max-w-md">
                       Ваш браузер не поддерживает элемент audio.
                     </audio>
@@ -213,10 +188,10 @@ export const StoryModal: React.FC<StoryModalProps> = ({
               </div>
 
               {(activeMedia.caption || activeMedia.credit) && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
-                  <span>{activeMedia.caption}</span>
-                  {activeMedia.credit && <span className="italic">{activeMedia.credit}</span>}
-                </div>
+                <figcaption className="mt-3 space-y-1 text-xs text-neutral-500">
+                  {activeMedia.caption && <p className="text-[13px] font-medium text-neutral-700">{activeMedia.caption}</p>}
+                  {activeMedia.credit && <p>{activeMedia.credit}</p>}
+                </figcaption>
               )}
 
               {/* Media Thumbnails Switcher */}
@@ -227,7 +202,8 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                       key={m.id}
                       type="button"
                       onClick={() => setActiveMediaIdx(idx)}
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      aria-pressed={idx === activeMediaIdx}
+                      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
                         idx === activeMediaIdx
                           ? 'border-neutral-900 bg-neutral-900 text-white'
                           : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
@@ -243,64 +219,83 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                   ))}
                 </div>
               )}
-            </div>
+            </figure>
           )}
 
-          {/* Intro */}
-          {story.intro && (
-            <p className="text-base font-medium leading-relaxed text-neutral-800">
-              {story.intro}
-            </p>
-          )}
-
-          {/* Detailed Body Paragraphs with safe inline links */}
-          {paragraphs.length > 0 && (
-            <div className="mt-4 space-y-3.5 text-[15px] leading-relaxed text-neutral-700">
-              {paragraphs.map((para, pIdx) => (
-                <p key={pIdx}>
-                  {parseInlineLinks(para).map((seg, sIdx) =>
-                    seg.type === 'link' && seg.href ? (
-                      <a
-                        key={sIdx}
-                        href={seg.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900"
-                      >
-                        {seg.text}
-                      </a>
-                    ) : (
-                      <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
-                    )
-                  )}
-                </p>
-              ))}
-            </div>
-          )}
-
-          {/* External Link */}
-          {story.link && isSafeHttpUrl(story.link) && (
-            <div className="mt-5 pt-4 border-t border-neutral-200">
-              <a
-                href={story.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700 hover:text-indigo-900"
+          <article
+            className={`lenta-scroll min-w-0 space-y-4 p-4 sm:p-6 md:overflow-y-auto md:pr-8 ${
+              activeMedia && !paragraphs.length ? 'md:max-h-full md:self-center' : ''
+            }`}
+          >
+            <div>
+              <p
+                className="text-sm font-bold tabular-nums text-neutral-600"
+                style={category ? { color: `oklch(from ${category.color} max(l, 0.72) c h)` } : undefined}
               >
-                Открыть источник
-                <ExternalLink className="h-4 w-4" />
-              </a>
+                {formatDateRange(story.startDate, story.endDate, settings.dateFormat)}
+              </p>
+              <h2 className="mt-1.5 text-2xl leading-tight font-bold tracking-tight text-balance text-neutral-950 lg:text-3xl">
+                {story.title}
+              </h2>
             </div>
-          )}
+            {story.intro && (
+              <p className="text-base font-semibold leading-relaxed text-pretty text-neutral-800">
+                {story.intro}
+              </p>
+            )}
+
+            {/* Detailed Body Paragraphs with safe inline links */}
+            {paragraphs.length > 0 && (
+              <div className="space-y-3.5 text-[15px] leading-relaxed text-pretty text-neutral-700">
+                {paragraphs.map((para, pIdx) => (
+                  <p key={pIdx}>
+                    {parseInlineLinks(para).map((seg, sIdx) =>
+                      seg.type === 'link' && seg.href ? (
+                        <a
+                          key={sIdx}
+                          href={seg.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-indigo-700 underline underline-offset-2 hover:decoration-2"
+                        >
+                          {seg.text}
+                        </a>
+                      ) : (
+                        <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                      )
+                    )}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {story.tags.length > 0 && (
+              <p className="flex items-start gap-2 pt-1 text-[13px] text-neutral-500">
+                <Tag className="mt-0.5 size-4 shrink-0" aria-label="Теги" />
+                {story.tags.join(', ')}
+              </p>
+            )}
+          </article>
         </div>
 
-        {/* Footer Story Navigation */}
-        <div className="flex items-center justify-between border-t border-neutral-200 bg-neutral-50 px-6 py-3">
+        <footer className="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-3 py-3 sm:px-6">
+          {story.link && isSafeHttpUrl(story.link) && (
+            <a
+              href={story.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700 underline-offset-4 hover:underline"
+            >
+              <span className="hidden sm:inline">Открыть источник</span>
+              <span className="sm:hidden">Источник</span>
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          )}
           <button
             type="button"
             disabled={!hasPrev}
             onClick={onPrev}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
+            className="surface ml-auto"
           >
             <ChevronLeft className="h-4 w-4" />
             Назад
@@ -309,12 +304,12 @@ export const StoryModal: React.FC<StoryModalProps> = ({
             type="button"
             disabled={!hasNext}
             onClick={onNext}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
+            className="surface"
           >
             Далее
             <ChevronRight className="h-4 w-4" />
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   );

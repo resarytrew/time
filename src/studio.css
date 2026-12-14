@@ -44,15 +44,17 @@ button:focus-visible,
   outline-offset: -2px;
 }
 
+[data-testid='timeline-canvas'],
+.story-modal {
+  --surface: #232a32;
+  --edge: #ffffff30;
+  --bevel: inset 0 1px 1px #ffffff13, inset 0 -2px 3px #0002, 0 2px 3px #0003, 0 5px 14px #0002;
+}
 [data-testid='timeline-canvas'] {
   min-width: 0;
   container-type: inline-size;
   isolation: isolate;
-  --surface: #232a32;
-  --edge: #ffffff30;
-
   --spring: cubic-bezier(0.2, 0.95, 0.32, 1.25);
-  --bevel: inset 0 1px 1px #ffffff13, inset 0 -2px 3px #0002, 0 2px 3px #0003, 0 5px 14px #0002;
 }
 [data-testid='timeline-canvas']::before {
   content: '';
@@ -1257,23 +1259,27 @@ button.surface,
 .story-modal span {
   overflow-wrap: anywhere;
 }
-.story-modal .font-timeline-mono {
-  font-family: var(--font-sans);
+.story-modal button.surface {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.story-modal button.surface:hover:not(:disabled) {
+  background-color: #353e46;
+}
+.story-modal button.surface:disabled {
+  opacity: 0.42;
 }
 @media (max-width: 640px) {
-  .story-modal > div > div {
-    padding-inline: 14px;
-  }
-  .story-modal > div > div:nth-child(2) {
-    gap: 10px;
-    max-height: 34dvh;
-    overflow-y: auto;
-  }
-  .story-modal > div > div:nth-child(2) button {
-    padding: 6px;
-  }
-  .story-modal .text-base {
-    font-size: 14px;
+  .story-modal button.surface {
+    padding-inline: 9px;
+    font-size: 13px;
+    gap: 2px;
   }
 }
 
@@ -1573,9 +1579,6 @@ button.surface,
   background: #323a43;
   color: white;
   box-shadow: 0 2px 6px #04070a55;
-}
-.story-modal > div > div:nth-child(2) {
-  flex-shrink: 0;
 }
 
 @media (min-height: 834px) and (max-height: 865px) {
