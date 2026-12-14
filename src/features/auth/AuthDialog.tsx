@@ -111,11 +111,11 @@ export function AuthDialog({
         setError('Используйте пароль не короче 8 символов.');
         return;
       }
-      if ((mode === 'register' || mode === 'link') && password !== confirmPassword) {
+      if ((mode === 'register' || !!user) && password !== confirmPassword) {
         setError('Пароли не совпадают.');
         return;
       }
-      if (mode === 'link') {
+      if (user) {
         await onLinkPassword(password);
         setPassword('');
         setConfirmPassword('');
@@ -216,8 +216,8 @@ export function AuthDialog({
 
             {mode !== 'reset' && (
               <label className="block text-xs font-semibold text-neutral-700">
-                {mode === 'link' ? 'Новый пароль' : 'Пароль'}
-                <input type="password" required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                {user ? 'Новый пароль' : 'Пароль'}
+                <input type="password" required minLength={8} autoComplete={!user && mode === 'login' ? 'current-password' : 'new-password'}
                   value={password} onChange={(event) => setPassword(event.target.value)}
                   className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-900 focus:border-blue-500 focus:outline-none" />
               </label>
