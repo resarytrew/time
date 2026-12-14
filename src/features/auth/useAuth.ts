@@ -30,7 +30,7 @@ export function useAuth(showToast: (message: string) => void) {
   );
 
   // Existing entry points now open the unified sign-in dialog.
-  const handleSignIn = () => setAuthDialogOpen(true);
+  const handleSignIn = async (): Promise<void> => { setAuthDialogOpen(true); };
   const closeAuthDialog = () => setAuthDialogOpen(false);
 
   const handleGoogleSignIn = async (): Promise<void> => {
