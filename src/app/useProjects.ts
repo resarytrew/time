@@ -59,6 +59,7 @@ export function useProjects(
   authReady: boolean,
   requestedTimelineId: string | null,
   runWithUnsavedGuard: (action: () => Promise<void>) => void,
+  authVersion: number,
 ) {
   const [userTimelines, setUserTimelines] = useState<TimelineData[]>(() => {
     const locals = loadLocalTimelines();
@@ -84,6 +85,11 @@ export function useProjects(
     if (!authReady) return;
     let cancelled = false;
     if (user) {
+      if (!user.emailVerified) {
+        const locals = loadLocalTimelines();
+        setUserTimelines([createDemoTimeline(), ...locals.filter((item) => !item.isDemo && item.ownerId === 'guest')]);
+        return;
+      }
       const nextUser = user;
       void (async () => {
         try {
@@ -108,7 +114,7 @@ export function useProjects(
     return () => {
       cancelled = true;
     };
-  }, [authReady, user]);
+  }, [authReady, user, authVersion]);
   // Load shared cloud timeline if ?timeline=ID is in URL
   useEffect(() => {
     if (!authReady || !requestedTimelineId || requestedTimelineId === 'demo_space_history') {
@@ -167,6 +173,10 @@ export function useProjects(
   };
 
   const handleCreateTimeline = (title: string, startYear: number, endYear: number) => {
+    if (user && !user.emailVerified) {
+      showToast('Подтвердите адрес электронной почты, прежде чем создавать облачные ленты.');
+      return;
+    }
     runWithUnsavedGuard(async () => {
       const initial = snapshot();
       const created = createTimeline(user, title, startYear, endYear);
@@ -249,7 +259,7 @@ export function useProjects(
   };
 
   const handleJoinGroupTimeline = async (timelineId: string, code: string): Promise<string | null> => {
-    if (!user) return 'Сначала войдите через Google.';
+    if (!user) return 'Сначала войдите в аккаунт.';
     try {
       await joinTimelineAsEditor(timelineId, code, user);
       const full = await openProject(fetchTimelineWithStories, timelineId);
