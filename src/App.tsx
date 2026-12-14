@@ -5,6 +5,7 @@ import { HelpFaqModal, MyTimelinesModal, PrintView, UnsavedConfirmModal } from '
 import { StoryModal } from './components/StoryModal';
 import { TimelineCanvas } from './components/TimelineCanvas';
 import { useWorkspace } from './app/useWorkspace';
+import { AuthDialog } from './features/auth/AuthDialog';
 import { StudioHeader } from './app/StudioHeader';
 
 const EditorPanel = lazy(() =>
@@ -16,6 +17,15 @@ export default function App() {
     user,
     handleSignIn,
     handleSignOut,
+    authDialogOpen,
+    closeAuthDialog,
+    handleGoogleSignIn,
+    handleEmailSignIn,
+    handleEmailRegister,
+    handlePasswordReset,
+    handleResendVerification,
+    handleCheckVerification,
+    handleLinkPassword,
     toastMessage,
     pendingAction,
     runWithUnsavedGuard,
@@ -145,6 +155,20 @@ export default function App() {
           onSaveAndContinue={saveAndContinue}
           onDiscardAndContinue={discardAndContinue}
           onCancel={cancelPending}
+        />
+      )}
+
+      {authDialogOpen && (
+        <AuthDialog
+          user={user}
+          onClose={closeAuthDialog}
+          onGoogle={handleGoogleSignIn}
+          onEmailSignIn={handleEmailSignIn}
+          onEmailRegister={handleEmailRegister}
+          onPasswordReset={handlePasswordReset}
+          onResendVerification={handleResendVerification}
+          onCheckVerification={handleCheckVerification}
+          onLinkPassword={handleLinkPassword}
         />
       )}
 
