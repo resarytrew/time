@@ -36,6 +36,10 @@ export function useProjectSave(
   const [isSaving, setIsSaving] = useState(false);
   const handleSave = async (): Promise<TimelineData | null> => {
     if (isSaving || !canEdit) return null;
+    if (user && !user.emailVerified) {
+      showToast('Подтвердите адрес электронной почты, прежде чем сохранять ленты.');
+      return null;
+    }
     const sent = snapshot();
     if (saving.current) return null;
     saving.current = true;
