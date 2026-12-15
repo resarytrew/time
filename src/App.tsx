@@ -66,6 +66,10 @@ export default function App() {
           onCenterYearChange={ui.setCenterYear}
           onZoomChange={ui.setViewZoom}
           onCreateAt={editing ? ui.createAt : undefined}
+          modalProcessId={ui.modalProcessId}
+          setModalProcessId={ui.setModalProcessId}
+          onEditProcess={editing ? ui.openProcesses : undefined}
+          onCreateInProcess={editing ? ui.createInProcess : undefined}
           onPanel={editing ? ui.openPanel : undefined}
           onMoveStory={editing ? edits.editorActions.onUpdateStory : undefined}
           onToggleViewMode={edits.toggleViewMode}
@@ -73,7 +77,8 @@ export default function App() {
           onOpenStoryModal={(story) => ui.setModalStoryId(story.id)}
           onEditStory={(story) => ui.openPanel('stories', story)}
           canEdit={editing}
-          onOpenAppearance={canEditTimelineMeta && editing ? () => ui.openPanel('look') : undefined}
+          canEditTimelineMeta={canEditTimelineMeta}
+          onOpenAbout={() => ui.setShowAbout(true)}
         />
 
         {editing && ui.editorOpen && (
@@ -100,6 +105,11 @@ export default function App() {
               canEditMeta={canEditTimelineMeta}
               {...sharing}
               onSignIn={handleSignIn}
+              editProcessId={ui.editProcessId}
+              onOpenProcesses={() => ui.openProcesses()}
+              onCreateInProcess={ui.createInProcess}
+              onCreateStandalone={() => ui.createAt(ui.centerYear)}
+              onEditStory={story => ui.openPanel('stories', story)}
               createRequest={ui.createRequest}
               onCreateRequestHandled={() => ui.setCreateRequest(null)}
               {...edits.editorActions}
@@ -118,6 +128,8 @@ export default function App() {
         <StoryModal
           key={modalStory.id}
           story={modalStory}
+          process={draftTimeline.processes.find(p => p.id === modalStory.processId)}
+          onOpenProcess={ui.setModalProcessId}
           category={draftTimeline.categories.find((c) => c.id === modalStory.categoryId)}
           settings={draftTimeline.settings}
           canEdit={editing}

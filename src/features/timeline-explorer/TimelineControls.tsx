@@ -1,16 +1,20 @@
 import {
   Box,
+  FileText,
   Filter,
   Settings,
+  SlidersHorizontal,
   Scan,
   Minus,
   ChartNoAxesGantt,
   Image as ImageIcon,
+  Info,
   Layers,
   GraduationCap,
   List,
   Maximize,
   Minimize,
+  Palette,
   Pencil,
   Plus,
   Play,
@@ -18,7 +22,9 @@ import {
   Keyboard,
   X,
 } from 'lucide-react';
-import { formatTimelineDate } from '../../utils/dateUtils';
+import { ProcessIcon } from '../../components/ProcessIcon';
+import type { EditorTab } from '../../types/timeline';
+import { processDates, formatTimelineDate } from '../../utils/dateUtils';
 import type { useTimelineFilters } from './useTimelineFilters';
 import type {Navigation} from './timelineGeometry';
 import type { useActivities } from './useActivities';
@@ -59,16 +65,25 @@ export function TimelineControls({
     editable,
     toggle,
     toggleFullscreen,
+    onOpenAbout,
     onOpenStoryModal,
     setBackgroundVisible,
     setShortcutsVisible,
     setPopup,
   } = tools;
+  const openPanel = (tab: EditorTab) => {
+    setPopup(null);
+    onPanel?.(tab);
+  };
+  // Both header widths join the same curve around the gear and zoom controls.
+  const shellHeight = timeline.settings.showZoomControls ? 354 : 174;
+  const shellEdge = `C174 54 161 86 189 94 Q201 98 201 110 V${shellHeight - 64} q0 34 33 34 q34 0 36 30 V-2Z`;
   return (
     <>
       <nav className="canvas-tools" aria-label="Инструменты ленты">
-        <svg className="panel-shell" viewBox="0 0 268 324" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 -2 C44 -2 17 54 66 54 H165 Q201 54 201 90 V260 Q201 294 234 294 Q268 294 270 324 V-2Z" />
+        <svg className="panel-shell" viewBox={`0 0 268 ${shellHeight}`} preserveAspectRatio="none" aria-hidden="true">
+          <path className="wide-edge" d={`M0 -2 C44 -2 17 54 66 54 H147 ${shellEdge}`} />
+          <path className="compact-edge" d={`M110 -2 C140 -2 118 54 147 54 ${shellEdge}`} />
         </svg>
         <div className="top-controls">
           {!fullscreen && !expanded && previewButton}
@@ -163,6 +178,27 @@ export function TimelineControls({
             )}
             {popup === 'tools' && (
               <>
+                {editable && canvas.canEditTimelineMeta && (
+                  <>
+                    <button onClick={() => openPanel('details')}>
+                      <FileText />
+                      Название и даты
+                    </button>
+                    <button onClick={() => openPanel('look')}>
+                      <Palette />
+                      Оформление
+                    </button>
+                    <button onClick={() => openPanel('settings')}>
+                      <SlidersHorizontal />
+                      Настройки ленты
+                    </button>
+                  </>
+                )}
+                <button onClick={onOpenAbout}>
+                  <Info />
+                  О ленте
+                </button>
+                <hr />
                 <button
                   onClick={() => {
                     setPopup(null);
@@ -182,12 +218,13 @@ export function TimelineControls({
                   )}
                 </button>
                 {editable && (
-                  <button
-                    onClick={() => {
-                      setPopup(null);
-                      onPanel?.('stories');
-                    }}
-                  >
+                  <button onClick={() => openPanel('processes')}>
+                    <ProcessIcon />
+                    Процессы и события
+                  </button>
+                )}
+                {editable && (
+                  <button onClick={() => openPanel('stories')}>
                     <Pencil />
                     Массовое редактирование
                   </button>
@@ -265,7 +302,7 @@ export function TimelineControls({
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Событие, год или тег"
+                        placeholder="Событие, процесс, год или тег"
                         className="w-full rounded-lg border border-white/15 bg-white/10 py-1.5 pr-3 pl-8 text-xs text-white placeholder:text-white/45 focus:border-white/40 focus:outline-none"
                       />
                     </div>
@@ -275,9 +312,21 @@ export function TimelineControls({
                 {timeline.settings.showSearch && searchQuery.trim() && (
                   <div className="mt-2" aria-label="Результаты поиска">
                     <p className="mb-1 text-xs text-slate-300" role="status">
-                      Найдено: {sortedAllStories.length}
+                      Найдено: {sortedAllStories.length + filters.matchingProcesses.length}
                     </p>
                     <ul className="max-h-32 space-y-1 overflow-auto">
+                      {filters.matchingProcesses.map(p => (
+                        <li key={'process-' + p.id}>
+                          <button
+                            onClick={() => {
+                              tools.openProcess(p);
+                              setSearchQuery('');
+                            }}
+                          >
+                            <ProcessIcon /> {p.title} · {processDates(p)}
+                          </button>
+                        </li>
+                      ))}
                       {sortedAllStories.slice(0, 30).map((story) => (
                         <li key={story.id}>
                           <button
@@ -354,7 +403,7 @@ export function TimelineControls({
         )}
         {searchQuery && popup !== 'search' && (
           <button className="active-query" onClick={() => setSearchQuery('')}>
-            «{searchQuery}» · {filteredStories.length} <X size={14} />
+            «{searchQuery}» · {filteredStories.length + filters.matchingProcesses.length} <X size={14} />
           </button>
         )}
       </div>

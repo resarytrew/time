@@ -1,3 +1,4 @@
+import { ProcessSelect } from '../ProcessSelect';
 import { copyStory } from '../../../utils/copyStory';
 import { normalizeStoryGroup } from '../../../utils/storyGroups';
 import { useState } from 'react';
@@ -89,6 +90,8 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
       >
         <Copy size={14} /> Дублировать событие
       </button>
+      <ProcessSelect timeline={timeline} value={activeStory.processId ?? ''} story={activeStory}
+        onChange={id => updateField({ processId: id || undefined })} onOpen={props.onOpenProcesses} />
       {timeline.categories.some((category) => category.id === activeStory.categoryId) && (
         <div className="rounded-lg border border-neutral-200 p-3 text-xs text-neutral-800">
           <button

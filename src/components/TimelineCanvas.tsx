@@ -1,3 +1,4 @@
+import { ProcessDialog, ProcessTracks } from '../features/timeline-explorer/ProcessTracks';
 import { CommandWheel } from './CommandWheel';
 import React, { useState } from 'react';
 import { CategoryBoard } from './CategoryBoard';
@@ -16,7 +17,7 @@ import { TimelineTour } from '../features/timeline-explorer/TimelineTour';
 import type { TimelineCanvasProps } from '../features/timeline-explorer/types';
 
 export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
-  const filters = useTimelineFilters(canvas.timeline.stories);
+  const filters = useTimelineFilters(canvas.timeline.stories, canvas.timeline.processes);
   const viewport = useTimelineViewport(canvas, filters);
   const activities = useActivities(canvas, filters.sortedAllStories);
   const tools = useCanvasTools(canvas, viewport, activities, filters.sortedAllStories);
@@ -68,6 +69,17 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
     commands,
     setRenaming,
   } = tools;
+  const processTracks = {
+    processes: filters.filteredProcesses,
+    stories: filteredStories,
+    viewport: viewport.window,
+    selected: tourStory?.id ?? selectedStoryId ?? jumpId,
+    open: tools.openProcess,
+    onOpenStory: onOpenStoryModal,
+    onEditStory: editable ? onEditStory : undefined,
+    onCreate: editable ? canvas.onCreateInProcess : undefined,
+    fitRange,
+  };
   const fontClass =
     timeline.settings.fontFamily === 'editorial'
       ? 'font-editorial-body'
@@ -136,7 +148,8 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
           <CategoryBoard
             key={timeline.id}
             timeline={timeline}
-            stories={filteredStories}
+            processTracks={processTracks}
+            stories={filteredStories.filter((story) => !story.processId)}
             viewport={viewport.window}
             width={stageWidth}
             hidden={hiddenCategoryIds}
@@ -154,6 +167,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
           />
         ) : timeline.look.viewMode === '2d' ? (
           <Timeline2D
+            processes={processTracks}
             canvas={canvas}
             viewport={viewport}
             activities={activities}
@@ -162,13 +176,18 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
             headingFontClass={headingFontClass}
           />
         ) : (
-          <Timeline3D
-            canvas={canvas}
-            viewport={viewport}
-            tools={tools}
-            images={images}
-            headingFontClass={headingFontClass}
-          />
+          <div className="process-scene">
+            <div className="process-gallery linear-scroll lenta-scroll">
+              <ProcessTracks {...processTracks} compact />
+            </div>
+            <Timeline3D
+              canvas={canvas}
+              viewport={viewport}
+              tools={tools}
+              images={images}
+              headingFontClass={headingFontClass}
+            />
+          </div>
         )}
         <TimelineQuiz canvas={canvas} activities={activities} tools={tools} />
         <TimelineCompare canvas={canvas} activities={activities} tools={tools} images={images} />
@@ -179,11 +198,23 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
         </span>
       </div>
 
+      {tools.activeProcess && (
+        <ProcessDialog
+          process={tools.activeProcess}
+          timeline={timeline}
+          close={tools.closeProcess}
+          onOpenStory={onOpenStoryModal}
+          fitRange={fitRange}
+          onEdit={editable ? canvas.onEditProcess : undefined}
+          onCreate={editable ? canvas.onCreateInProcess : undefined}
+        />
+      )}
       {/* SIGNATURE INTERACTIVE BOTTOM SCRUBBER & RULER */}
 
       <BottomScrubber
         timeline={timeline}
         stories={filteredStories}
+        processes={filters.filteredProcesses}
         categoryBoard={categoryBoard}
         columns={columns}
         onJump={jumpToAdjacentStory}

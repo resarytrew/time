@@ -264,6 +264,7 @@ export function getActivePeriod(periods: Period[], centerYear: number): Period |
  */
 export function exportTimelineToCsv(timeline: TimelineData): string {
   const catMap = new Map(timeline.categories.map((c) => [c.id, c.title]));
+  const processes = new Map(timeline.processes.map(p => [p.id, p.title]));
   const header = [
     'Заголовок',
     'Год начала',
@@ -279,6 +280,7 @@ export function exportTimelineToCsv(timeline: TimelineData): string {
     'Подробный текст',
     'Ссылка',
     'Теги',
+    ...(processes.size ? ['Процесс', 'ID процесса'] : []),
   ];
   const escapeCsv = (val: string | number | null | undefined): string => {
     const s = String(val ?? '');
@@ -303,6 +305,7 @@ export function exportTimelineToCsv(timeline: TimelineData): string {
       story.body,
       story.link,
       story.tags.join('; '),
+      ...(processes.size ? [processes.get(story.processId ?? '') ?? '', story.processId ?? ''] : []),
     ].map(escapeCsv).join(';'));
 
   return '\uFEFF' + [header.join(';'), ...rows].join('\n');

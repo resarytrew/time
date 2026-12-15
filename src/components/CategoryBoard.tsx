@@ -7,13 +7,17 @@ import {
   formatTimelineDate,
   formatDecimalYearIndicator,
 } from '../utils/dateUtils';
+import { ProcessTracks, type ProcessTrackProps } from '../features/timeline-explorer/ProcessTracks';
 import { boardGeometry, layoutLane } from '../features/timeline-explorer/boardGeometry';
+import { dateToDecimalYear } from '../domain/time/calendar';
+import { processEnd } from '../domain/timeline/processes';
 import { timeAt, type TimeViewport } from '../domain/time/TimeViewport';
 
 import { cursorDate, shiftStory } from '../utils/boardLayout';
 
 interface Props {
   timeline: TimelineData;
+  processTracks: ProcessTrackProps;
   stories: Story[];
   viewport: TimeViewport;
   width: number;
@@ -35,6 +39,7 @@ const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 export function CategoryBoard({
   timeline,
+  processTracks,
   stories,
   viewport,
   width,
@@ -84,7 +89,11 @@ export function CategoryBoard({
   } = metrics;
   const categoryIds = new Set(timeline.categories.map((c) => c.id));
   const lanes = timeline.categories.filter((c) => !hidden.includes(c.id));
-  if (stories.some((s) => !categoryIds.has(s.categoryId)) || !timeline.categories.length) {
+  if (
+    processTracks.processes.some((p) => !p.categoryId) ||
+    stories.some((s) => !categoryIds.has(s.categoryId)) ||
+    !timeline.categories.length
+  ) {
     lanes.push({ id: '', title: 'Без категории', color: '#9fb2c9' });
   }
   useEffect(() => {
@@ -134,7 +143,7 @@ export function CategoryBoard({
             !e.buttons &&
             pos >= 0 &&
             pos <= track &&
-            !(e.target as Element).closest('button,[data-story-card]')
+            !(e.target as Element).closest('button,[data-story-card],.process-track')
             ? pos
             : null,
         );
@@ -192,6 +201,10 @@ export function CategoryBoard({
       <div className="board-scroll lenta-scroll">
         {!lanes.length && <p className="category-empty">Включите хотя бы одну категорию в фильтрах.</p>}
         {lanes.map((category) => {
+          const laneProcesses = processTracks.processes.filter((p) => p.categoryId === category.id);
+          const hasProcess = laneProcesses.some(
+            (p) => dateToDecimalYear(p.startDate) < viewport.end && processEnd(p.endDate) > start,
+          );
           const folded = collapsed.includes(category.id);
           const { members, groups, rows, cards } = layoutLane(
             viewport,
@@ -202,6 +215,9 @@ export function CategoryBoard({
             closedGroups,
             timeline.settings.dateFormat,
           );
+          const laneIds = new Set(laneProcesses.map((p) => p.id));
+          const count =
+            members.length + processTracks.stories.filter((s) => s.processId && laneIds.has(s.processId)).length;
           return (
             <section
               key={category.id}
@@ -222,10 +238,10 @@ export function CategoryBoard({
                   <span>
                     {category.title}
                     <small>
-                      {members.length}{' '}
-                      {members.length % 10 === 1 && members.length % 100 !== 11
+                      {count}{' '}
+                      {count % 10 === 1 && count % 100 !== 11
                         ? 'событие'
-                        : [2, 3, 4].includes(members.length % 10) && ![12, 13, 14].includes(members.length % 100)
+                        : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100)
                           ? 'события'
                           : 'событий'}
                     </small>
@@ -237,7 +253,7 @@ export function CategoryBoard({
                 <div
                   className="lane-body"
                   onDoubleClick={(e) => {
-                    if (!onCreate || (e.target as Element).closest('button,[data-story-card]')) return;
+                    if (!onCreate || (e.target as Element).closest('button,[data-story-card],.process-track')) return;
                     const pos = clamp(e.clientX - e.currentTarget.getBoundingClientRect().left, 0, track);
                     onCreate(timeAt(viewport, pos), category.id, span);
                   }}
@@ -252,6 +268,7 @@ export function CategoryBoard({
                         <i key={col.key} className="lane-grid" style={{ left: col.leftPct + '%' }} />
                       ),
                   )}
+                  <ProcessTracks {...processTracks} processes={laneProcesses} />
                   {!!groups.length && (
                     <div className="lane-groups">
                       {groups.map(({ id, group, from, to }) => {
@@ -281,7 +298,7 @@ export function CategoryBoard({
                       })}
                     </div>
                   )}
-                  {Array.from({ length: rows }, (_, row) => (
+                  {Array.from({ length: !members.length && hasProcess ? 0 : rows }, (_, row) => (
                     <div key={row} className="lane-row" data-empty={!cards.length}>
                       <div className="lane-line" />
                       {!row && hover !== null && hoverLane === category.id && onCreate && !ghost && (

@@ -49,6 +49,7 @@ export function changeCategories(prev: TimelineData, categories: Category[]) {
   return {
     ...prev,
     categories,
+    processes: prev.processes.map(p => p.categoryId && !ids.has(p.categoryId) ? { ...p, categoryId: '' } : p),
     stories: prev.stories.map((s) =>
       s.categoryId && !ids.has(s.categoryId) ? { ...s, categoryId: '', groupName: '' } : s,
     ),
@@ -129,6 +130,7 @@ type MetadataPatch = Partial<
     | 'isDemo'
     | 'stories'
     | 'categories'
+    | 'processes'
     | 'periods'
     | 'look'
     | 'settings'
@@ -158,12 +160,14 @@ export function createStory(
   title: string,
   startDate: TimelineDate,
   categoryId: string,
+  processId?: string,
 ): Story {
   return normalize(t, {
     id,
     timelineId: t.id,
     authorId,
     title: title.trim(),
+    ...(processId ? { processId } : {}),
     startDate: { ...startDate },
     endDate: null,
     sortKey: dateToDecimalYear(startDate),

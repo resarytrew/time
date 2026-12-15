@@ -242,6 +242,12 @@ export function formatTimelineDate(
   return base;
 }
 
+export function processDates(process: { startDate: TimelineDate; endDate: TimelineDate }) {
+  const from = formatTimelineDate(process.startDate);
+  const to = formatTimelineDate(process.endDate);
+  return from === to ? from : from + (process.startDate.month || process.endDate.month ? ' — ' : '–') + to;
+}
+
 export function formatDateRange(
   start: TimelineDate,
   end: TimelineDate | null,

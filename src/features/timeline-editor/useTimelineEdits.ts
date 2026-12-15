@@ -1,7 +1,10 @@
+import { upsertProcess, removeProcess, processEnd } from '../../domain/timeline/processes';
+import { dateToDecimalYear } from '../../domain/time/calendar';
 import { copyStory } from '../../utils/copyStory';
 import * as operations from '../../domain/timeline/timelineOperations';
 import type {
   Category,
+  HistoricalProcess,
   Period,
   PrivacyMode,
   Story,
@@ -12,7 +15,7 @@ import type {
 
 import type { StoryTextField } from '../../utils/storyText';
 import { sanitizeImportedTimeline } from '../timeline-import-export/importTimeline';
-import { computeInitialCenterYear } from '../timeline-explorer/timelineGeometry';
+import { computeInitialCenterYear, zoomForRange } from '../timeline-explorer/timelineGeometry';
 
 export function useTimelineEdits({
   user,
@@ -53,7 +56,9 @@ export function useTimelineEdits({
     const batch = Array.isArray(input) ? input : [input];
     setDraftTimeline((prev) => operations.addTimelineStories(prev, batch));
     if (Array.isArray(input)) {
-      setViewZoom(1);
+      const process = draftTimeline.processes.find((p) => p.id === batch[0]?.processId);
+      if (process) focusProcess(process);
+      else setViewZoom(1);
       closeEditor();
       showToast('Добавлено событий — ' + batch.length);
     }
@@ -94,6 +99,31 @@ export function useTimelineEdits({
     if (!canEdit) return;
     setDraftTimeline((prev) => operations.changeCategories(prev, categories));
   };
+
+  function focusProcess(process: HistoricalProcess) {
+    const from = dateToDecimalYear(process.startDate);
+    const to = processEnd(process.endDate);
+    const total = Math.max(draftTimeline.endYear, Math.ceil(to)) - Math.min(draftTimeline.startYear, Math.floor(from));
+    setViewZoom(zoomForRange(total, from, to));
+    setCenterYear((from + to) / 2);
+    if ((viewerMode ?? draftTimeline.look.viewMode) === '3d') setViewerMode('2d');
+    requestAnimationFrame(() => {
+      const track = document.querySelector('[data-process-id="' + CSS.escape(process.id) + '"]');
+      track?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
+  function saveProcess(process: HistoricalProcess) {
+    if (!canEdit) return;
+    setDraftTimeline((prev) => upsertProcess(prev, process, canEditTimelineMeta));
+    focusProcess(process);
+  }
+
+  function deleteProcess(id: string) {
+    if (!canEdit) return;
+    setDraftTimeline((prev) => removeProcess(prev, id));
+    showToast('Процесс удалён. События остались на шкале.');
+  }
 
   const handleChangePeriods = (periods: Period[]) => {
     if (!canEdit) return;
@@ -146,6 +176,9 @@ export function useTimelineEdits({
     duplicateStory,
     toggleViewMode,
     editorActions: {
+      onSaveProcess: saveProcess,
+      onDeleteProcess: deleteProcess,
+      onFocusProcess: focusProcess,
       onAddStory: handleAddStory,
       onUpdateStory: handleUpdateStory,
       onDeleteStory: handleDeleteStory,

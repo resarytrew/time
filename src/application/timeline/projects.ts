@@ -31,6 +31,7 @@ export interface ProjectStorage {
     actor: Actor,
     groupOnly: boolean,
     revision: number | null,
+    previousProcesses: TimelineData['processes'],
   ) => Promise<TimelineSnapshot>;
 }
 export function createTimeline(user: Actor | null, title: string, startYear: number, endYear: number) {
@@ -79,6 +80,7 @@ export async function saveTimeline(
     user,
     target.ownerId !== user.uid,
     local ? null : revision,
+    local ? [] : baseline.processes,
   );
 }
 

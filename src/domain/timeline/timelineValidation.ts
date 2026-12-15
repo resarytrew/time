@@ -1,3 +1,4 @@
+import { processLinkIssue } from './processes';
 import { dateToDecimalYear, validDate } from '../time/calendar';
 import type { TimelineData, Story, EditorTab } from '../../types/timeline';
 export function validateTimeline(
@@ -40,5 +41,7 @@ export function validateTimeline(
   ) {
     return { message: 'Проверьте даты периодов. Конец должен быть после начала.', tab: 'periods' };
   }
+  const issue = processLinkIssue(draftTimeline);
+  if (issue) return { ...issue, tab: issue.story ? 'stories' : 'processes' };
   return null;
 }

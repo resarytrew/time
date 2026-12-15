@@ -2,9 +2,19 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, updateDoc, getDoc, setDoc, serverTimestamp, deleteDoc, type Firestore } from 'firebase/firestore';
+import {
+  writeBatch,
+  doc,
+  updateDoc,
+  getDoc,
+  setDoc,
+  serverTimestamp,
+  deleteDoc,
+  type Firestore,
+} from 'firebase/firestore';
 import { loadTimeline, commitTimeline, watchEditorRole } from '../src/infrastructure/firebase/timelineRepository';
 import { createBlankTimeline, createDemoTimeline } from '../src/data/demoTimeline';
+import { removeProcess } from '../src/domain/timeline/processes';
 import { RevisionConflict } from '../src/application/timeline/projects';
 
 let env: RulesTestEnvironment;
@@ -74,7 +84,20 @@ test('private project, real membership, restricted editor fields, revocation and
   await assertFails(
     updateDoc(doc(other, path + '/stories/' + story.id), { title: 'Standalone', updatedAt: serverTimestamp() }),
   );
-  const changed = { ...t, title: 'Ignored', stories: [{ ...story, title: 'Changed' }] };
+  const process = {
+    id: 'group_pr',
+    title: 'Пилотируемые полёты',
+    description: '',
+    categoryId: '',
+    startDate: { year: 1900, era: 'AD' as const },
+    endDate: { year: 2000, era: 'AD' as const },
+  };
+  const changed = {
+    ...t,
+    title: 'Ignored',
+    processes: [process],
+    stories: [{ ...story, title: 'Changed', processId: process.id }],
+  };
   const next = await commitTimeline(other, changed, [story], actor('other'), true, 1);
   assert.equal(next.timeline.title, t.title);
   assert.equal(next.timeline.stories[0].authorId, 'owner');
@@ -85,8 +108,132 @@ test('private project, real membership, restricted editor fields, revocation and
   const loaded = await loadTimeline(owner, t.id);
   assert.equal(loaded?.revision, 2);
   assert.equal(loaded?.timeline.stories[0].title, 'Changed');
+  assert.equal(loaded?.timeline.stories[0].processId, process.id);
+  assert.deepEqual(loaded?.timeline.processes, [process]);
   assert.equal(loaded?.timeline.title, t.title);
 });
+test('processes are scoped to one timeline and deleted without losing their stories', async () => {
+  const owner = db('owner'),
+    t = sample(1);
+  const p = {
+    id: 'war',
+    title: 'Северная война',
+    description: 'Балтика',
+    categoryId: '',
+    startDate: { year: 1700, era: 'AD' as const },
+    endDate: { year: 1721, era: 'AD' as const },
+  };
+  t.processes = [p];
+  t.stories[0] = { ...t.stories[0], processId: p.id, startDate: { year: 1709, era: 'AD' }, endDate: null };
+  await commitTimeline(owner, t, [], actor('owner'), false, null);
+  const loaded = (await loadTimeline(owner, t.id))!.timeline;
+  assert.deepEqual(loaded.processes, [p]);
+  assert.equal(loaded.stories[0].processId, p.id);
+  const path = 'timelines/' + t.id;
+  const ref = doc(owner, path + '/processes/war');
+  await assertFails(getDoc(doc(db('other'), path + '/processes/war')));
+  await assertFails(updateDoc(ref, { title: 'No revision' }));
+  await assertFails(deleteDoc(ref));
+  for (const patch of [
+    { id: 'other' },
+    { title: '' },
+    { categoryId: 0 },
+    { admin: true },
+    { description: 'x'.repeat(4001) },
+    { endDate: { year: 1600, era: 'AD' } },
+    { endDate: { year: 1721, era: 'AD', month: 2, day: 29 } },
+  ]) {
+    const batch = writeBatch(owner);
+    batch.update(doc(owner, path), { revision: 2, updatedAt: serverTimestamp() });
+    batch.update(ref, patch);
+    await assertFails(batch.commit());
+  }
+  for (const patch of [
+    { processId: 'missing' }, { processId: 'bad/id' }, { processId: 123 },
+    { startDate: { year: 1699, era: 'AD' } }, { endDate: { year: 1722, era: 'AD' } },
+  ]) {
+    const batch = writeBatch(owner);
+    batch.update(doc(owner, path), { revision: 2, updatedAt: serverTimestamp() });
+    batch.update(doc(owner, path + '/stories/e_0'), { ...patch, updatedAt: serverTimestamp() });
+    await assertFails(batch.commit());
+  }
+  await commitTimeline(owner, removeProcess(loaded, p.id), loaded.stories, actor('owner'), false, 1, loaded.processes);
+  const after = await loadTimeline(owner, t.id);
+  assert.deepEqual(after?.timeline.processes, []);
+  assert.equal(after?.timeline.stories.length, 1);
+  assert.ok(!('processId' in after!.timeline.stories[0]));
+});
+
+test('public processes can be read but guests and unverified users cannot update them', async () => {
+  const t = sample(0);
+  t.privacy = 'public';
+  t.processes = [{
+    id: 'transition', title: 'Рубеж эр', description: '', categoryId: '',
+    startDate: { year: 1, era: 'BC', month: 2, day: 29 },
+    endDate: { year: 1, era: 'AD' },
+  }];
+  await commitTimeline(db('owner'), t, [], actor('owner'), false, null);
+  const guest = env.unauthenticatedContext().firestore() as unknown as Firestore;
+  const unverified = env.authenticatedContext('owner', { email_verified: false }).firestore() as unknown as Firestore;
+  const loaded = await loadTimeline(guest, t.id);
+  assert.deepEqual(loaded?.timeline.processes, t.processes);
+  for (const client of [guest, unverified, db('stranger')]) {
+    const batch = writeBatch(client);
+    batch.update(doc(client, 'timelines', t.id), { revision: 2, updatedAt: serverTimestamp() });
+    batch.update(doc(client, 'timelines', t.id, 'processes', 'transition'), { title: 'Изменено' });
+    await assertFails(batch.commit());
+  }
+});
+
+test('owner can edit linked events with precise dates and update their process', async () => {
+  const owner = db('owner'),
+    t = sample(6);
+  t.processes = [
+    {
+      id: 'process',
+      title: 'Исследование',
+      categoryId: '',
+      description: '',
+      startDate: { era: 'AD', year: 1957, month: 1, day: 1 },
+      endDate: { era: 'AD', year: 1961, month: 12, day: 31 },
+    },
+  ];
+  t.stories = t.stories.map((s) => ({
+    ...s,
+    processId: 'process',
+    startDate: { era: 'AD', year: 1957, month: 10, day: 4, hour: 5, minute: 10 },
+    endDate: { era: 'AD', year: 1961, month: 12, day: 31, hour: 23, minute: 59 },
+  }));
+  const saved = await commitTimeline(owner, t, [], actor('owner'), false, null);
+  const updated = {
+    ...t,
+    processes: [{ ...t.processes[0], description: 'Документы' }],
+    stories: t.stories.map((s) => ({ ...s, title: 'Новое название' })),
+  };
+  await commitTimeline(owner, updated, saved.timeline.stories, actor('owner'), false, 1, t.processes);
+  const read = await loadTimeline(owner, t.id);
+  assert.equal(read?.timeline.processes[0].description, 'Документы');
+  assert.ok(read?.timeline.stories.every((s) => s.processId === 'process' && s.title === 'Новое название'));
+});
+
+test('multiple overlapping processes retain independent story links in a single save', async () => {
+  const owner = db('owner'),
+    t = sample(25);
+  t.processes = t.stories.map((s, i) => ({
+    id: 'p' + i,
+    title: 'История ' + i,
+    categoryId: '',
+    description: '',
+    startDate: { era: 'AD', year: 1900 },
+    endDate: { era: 'AD', year: 2000 },
+  }));
+  t.stories = t.stories.map((s, i) => ({ ...s, processId: t.processes[i].id }));
+  await commitTimeline(owner, t, [], actor('owner'), false, null);
+  const loaded = await loadTimeline(owner, t.id);
+  assert.equal(loaded?.timeline.processes.length, 25);
+  for (const story of loaded!.timeline.stories) assert.equal(story.processId, story.id.replace('e_', 'p'));
+});
+
 test('two writers with the same revision cannot both commit', async () => {
   const owner = db('owner'),
     t = sample(1);
@@ -116,7 +263,8 @@ test('legacy documents start at zero and guest readers cannot write public proje
   t.privacy = 'public';
   await env.withSecurityRulesDisabled(async (context) => {
     const data = { ...t, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
-    const { stories, ...meta } = data;
+    const { stories, processes, ...meta } = data;
+    assert.equal(processes.length, 0);
     assert.equal(stories.length, 0);
     delete meta.timeSystem;
     await setDoc(doc(context.firestore() as unknown as Firestore, 'timelines', t.id), meta);

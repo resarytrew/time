@@ -195,6 +195,7 @@ test('timelineMath builds non-overlapping lanes, 3D projection, and valid CSV', 
     },
     categories: cats,
     periods: [],
+    processes: [],
     stories,
   };
 

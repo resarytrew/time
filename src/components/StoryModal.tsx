@@ -10,12 +10,15 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import type { Category, Story, TimelineSettings } from '../types/timeline';
+import { ProcessIcon } from './ProcessIcon';
+import type { Category, HistoricalProcess, Story, TimelineSettings } from '../types/timeline';
 import { formatDateRange } from '../utils/dateUtils';
 import { getSortedMedia, isSafeHttpUrl, parseInlineLinks, parseVideoUrl } from '../utils/mediaUtils';
 
 interface StoryModalProps {
   story: Story;
+  process?: HistoricalProcess;
+  onOpenProcess: (id: string) => void;
   category: Category | undefined;
   settings: TimelineSettings;
   canEdit: boolean;
@@ -29,6 +32,8 @@ interface StoryModalProps {
 
 export const StoryModal: React.FC<StoryModalProps> = ({
   story,
+  process,
+  onOpenProcess,
   category,
   settings,
   canEdit,
@@ -238,6 +243,13 @@ export const StoryModal: React.FC<StoryModalProps> = ({
                 {story.title}
               </h2>
             </div>
+            {process && (
+              <button className="story-process-link" onClick={() => { onClose(); onOpenProcess(process.id); }}>
+                <ProcessIcon size={18} />
+                <span>{process.title}</span>
+                <ChevronRight size={14} />
+              </button>
+            )}
             {story.intro && (
               <p className="text-base font-semibold leading-relaxed text-pretty text-neutral-800">
                 {story.intro}

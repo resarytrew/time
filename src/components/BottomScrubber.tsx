@@ -1,3 +1,5 @@
+import { dateToDecimalYear } from '../domain/time/calendar';
+import { processEnd } from '../domain/timeline/processes';
 import { resizeRange } from '../features/timeline-explorer/timelineGeometry';
 import { timeViewport, timeAt, pixelAt } from '../domain/time/TimeViewport';
 import { formatDecimalYearIndicator } from '../utils/dateUtils';
@@ -9,6 +11,7 @@ import { buildAxisColumns, type AxisColumn } from '../utils/timelineMath';
 interface Props {
   timeline: TimelineData;
   stories: Story[];
+  processes: TimelineData['processes'];
   columns: AxisColumn[];
   categoryBoard: boolean;
   centerYear: number;
@@ -23,6 +26,7 @@ interface Props {
 export function BottomScrubber({
   timeline,
   stories,
+  processes,
   columns,
   categoryBoard,
   centerYear,
@@ -147,6 +151,24 @@ export function BottomScrubber({
               <b>{t.label}</b>
             </span>
           ))}
+          {processes.map((p) => {
+            const from = pct(dateToDecimalYear(p.startDate));
+            const idx = Math.max(
+              0,
+              timeline.categories.findIndex((c) => c.id === p.categoryId),
+            );
+            return (
+              <i
+                key={'process-' + p.id}
+                className="proc-map"
+                style={{
+                  left: from + '%',
+                  width: pct(processEnd(p.endDate)) - from + '%',
+                  top: ((idx + 0.5) / levels) * 100 + '%',
+                }}
+              />
+            );
+          })}
           {stories.map((s) => {
             const idx = Math.max(
               0,

@@ -1,4 +1,5 @@
 import { ChevronRight, Search } from 'lucide-react';
+import { ProcessIcon } from '../../ProcessIcon';
 
 import { formatTimelineDate } from '../../../utils/dateUtils';
 import { StoryBulkActions } from './StoryBulkActions';
@@ -42,6 +43,9 @@ export function StoryList({ editor, props }: { editor: StoryEditor; props: Stori
         </div>
       </div>
 
+      <button className="proc-action" onClick={props.onOpenProcesses}>
+        <ProcessIcon size={18} /> Процессы и события <ChevronRight className="ml-auto" size={16} />
+      </button>
       {/* Find Story Search Input */}
       <div className="relative">
         <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-neutral-400" />

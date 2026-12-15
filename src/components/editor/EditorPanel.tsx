@@ -2,9 +2,11 @@ import type { StoryTextField } from '../../utils/storyText';
 import React from 'react';
 import type { User } from 'firebase/auth';
 import { AlignJustify, BarChart3, Contrast, FileText, LayoutGrid, Share2, SlidersHorizontal } from 'lucide-react';
+import { ProcessIcon } from '../ProcessIcon';
 import type {
   Category,
   EditorTab,
+  StoryRequest,
   Period,
   PrivacyMode,
   Story,
@@ -16,9 +18,11 @@ import type {
 import { CategoriesTab, PeriodsTab } from './CategoriesPeriodsTabs';
 import { DetailsTab, LookTab } from './DetailsLookTabs';
 import { ShareTab, SettingsTab } from './ShareSettingsTabs';
+import { ProcessesTab, type ProcessActions } from './ProcessesTab';
 import { StoriesTab } from './StoriesTab';
 
-interface EditorPanelProps {
+interface EditorPanelProps extends ProcessActions {
+  onOpenProcesses: () => void;
   timeline: TimelineData;
   isOpen: boolean;
   onToggleOpen: () => void;
@@ -34,7 +38,7 @@ interface EditorPanelProps {
   groupCode: string;
   editors: TimelineEditorMember[];
   onSignIn: () => void;
-  createRequest: { year: number; categoryId?: string; span?: number } | null;
+  createRequest: StoryRequest | null;
   onCreateRequestHandled: () => void;
   onAddStory: (story: Story | Story[]) => void;
   onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
@@ -62,6 +66,7 @@ const NAV_ITEMS: { id: EditorTab; label: string; icon: React.ComponentType<{ cla
   { id: 'details', label: 'Подробности', icon: FileText },
   { id: 'look', label: 'Оформление', icon: Contrast },
   { id: 'categories', label: 'Категории', icon: LayoutGrid },
+  { id: 'processes', label: 'Исторические процессы', icon: ProcessIcon },
   { id: 'periods', label: 'Периоды', icon: BarChart3 },
   { id: 'share', label: 'Экспорт и доступ', icon: Share2 },
   { id: 'settings', label: 'Настройки', icon: SlidersHorizontal },
@@ -104,12 +109,14 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
   onRemoveEditor,
   onImportJson,
   onRefreshFromCloud,
+  onOpenProcesses,
+  ...processActions
 }) => {
   if (!isOpen) return null;
   const current = NAV_ITEMS.find((item) => item.id === activeTab);
   return (
     <aside aria-label="Редактор временной шкалы" className="no-print lenta-context-editor">
-      <header className="lenta-context-header">
+      <header className="lenta-context-header" data-tab={activeTab}>
         <strong>
           {current && <current.icon className="size-5" />}
           {current?.label || 'Редактор'}
@@ -120,9 +127,18 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
       </header>
       <div className="lenta-context-body">
         <div key={activeTab} className="flex-1 overflow-y-auto lenta-scroll p-5">
+          {activeTab === 'processes' && (
+            <ProcessesTab
+              timeline={timeline}
+              onUpdateStory={onUpdateStory}
+              canEditMeta={canEditMeta}
+              {...processActions}
+            />
+          )}
           {activeTab === 'stories' && (
             <StoriesTab
               timeline={timeline}
+              onOpenProcesses={onOpenProcesses}
               selectedStoryId={selectedStoryId}
               onSelectStory={onSelectStory}
               createRequest={createRequest}

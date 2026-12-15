@@ -1,6 +1,6 @@
 import { replaceStoryText, type StoryTextField } from '../../../utils/storyText';
 import React, { useMemo, useState } from 'react';
-import type { Story, TimelineData } from '../../../types/timeline';
+import type { Story, StoryRequest, TimelineData } from '../../../types/timeline';
 import { useStoryCreation } from './useStoryCreation';
 
 const reviewChecks = [
@@ -17,7 +17,8 @@ export interface StoriesTabProps {
   timeline: TimelineData;
   selectedStoryId: string | null;
   onSelectStory: (storyId: string | null) => void;
-  createRequest: { year: number; categoryId?: string; span?: number } | null;
+  onOpenProcesses: () => void;
+  createRequest: StoryRequest | null;
   onCreateRequestHandled: () => void;
   onAddStory: (story: Story | Story[]) => void;
   onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;

@@ -56,12 +56,12 @@ export function useProjectSave(
       if (!acceptSave(sent, saved, result.revision)) return null;
       if (user) {
         const isGroupEditorOnly = !isOwner;
-        setSaveStatusText(isGroupEditorOnly ? 'Сохранено (истории/категории/периоды)' : 'Сохранено в облаке');
+        setSaveStatusText(isGroupEditorOnly ? 'Сохранено в облаке' : 'Сохранено в облаке');
         showToast(
           hasPendingEdits()
             ? 'Версия сохранена. Есть более новые несохранённые изменения.'
             : isGroupEditorOnly
-              ? 'Сохранены истории, категории и периоды. Настройки шкалы может менять только владелец.'
+              ? 'Сохранены события, процессы, категории и периоды. Настройки шкалы может менять только владелец.'
               : 'Изменения сохранены в облаке Firebase',
         );
         syncTimelineUrl(saved.id);

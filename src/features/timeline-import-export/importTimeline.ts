@@ -3,6 +3,7 @@ import type { TimelineData } from '../../types/timeline';
 import { dateToDecimalYear, fromHistoricalYear } from '../../domain/time/calendar';
 import { importSchema } from '../../infrastructure/validation/timelineSchema';
 import { normalizeStoryGroup } from '../../utils/storyGroups';
+import { includeProcessBounds, processLinkIssue } from '../../domain/timeline/processes';
 import { includeStoryBounds } from '../../domain/timeline/timelineOperations';
 
 export function sanitizeImportedTimeline(
@@ -30,7 +31,7 @@ export function sanitizeImportedTimeline(
     categoryId: ids.has(s.categoryId) ? s.categoryId : '',
     groupName: ids.has(s.categoryId) ? normalizeStoryGroup(s.groupName) : '',
   }));
-  return includeStoryBounds(
+  const timeline = includeStoryBounds(
     {
       ...base,
       ...raw,
@@ -44,8 +45,10 @@ export function sanitizeImportedTimeline(
       look: { ...current.look, ...raw.look },
       settings: { ...current.settings, ...raw.settings },
       categories,
+      processes: raw.processes ?? [],
       stories,
     },
     stories,
   );
+  return processLinkIssue(timeline) ? null : includeProcessBounds(timeline);
 }

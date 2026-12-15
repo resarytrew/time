@@ -1,4 +1,5 @@
 import { timeViewport, zoomViewport, panViewport, type TimeViewport } from '../../domain/time/TimeViewport';
+import { processEnd } from '../../domain/timeline/processes';
 import { dateToDecimalYear } from '../../domain/time/calendar';
 import type { AxisColumn, PositionedStory, Positioned3DCard } from '../../utils/timelineMath';
 import type { Period } from '../../types/timeline';
@@ -14,6 +15,11 @@ import {
 export function computeInitialCenterYear(tl: TimelineData): number {
   const sorted = [...tl.stories].sort((a, b) => a.sortKey - b.sortKey);
   if (tl.look.zoom === 1) return (tl.startYear + tl.endYear) / 2;
+  if (tl.processes.length && (tl.opensAt === 'first' || tl.opensAt === 'last')) {
+    if (tl.opensAt === 'first')
+      return Math.min(sorted[0]?.sortKey ?? Infinity, ...tl.processes.map((p) => dateToDecimalYear(p.startDate)));
+    return Math.max(sorted.at(-1)?.sortKey ?? -Infinity, ...tl.processes.map((p) => processEnd(p.endDate)));
+  }
   if (tl.opensAt === 'first' && sorted.length > 0) {
     return sorted[0].sortKey + Math.min(5.2, (tl.endYear - tl.startYear) * 0.085);
   }
@@ -109,7 +115,7 @@ export function layoutTimeline(
     categoryBoard || timeline.look.viewMode !== '2d'
       ? []
       : layoutStories2D(
-          filteredStories,
+          filteredStories.filter((s) => !s.processId),
           timeline.categories,
           viewStart,
           viewEnd,

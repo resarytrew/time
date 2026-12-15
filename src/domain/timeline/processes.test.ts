@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createBlankTimeline } from '../../data/demoTimeline';
+import { decodeTimeline } from '../../infrastructure/validation/timelineSchema';
+import { sanitizeImportedTimeline } from '../../features/timeline-import-export/importTimeline';
+import { timeViewport } from '../time/TimeViewport';
+import { yearDate } from '../time/calendar';
+import { processGeometry, processCards } from '../../features/timeline-explorer/processGeometry';
+import { addTimelineStories, changeCategories, createStory } from './timelineOperations';
+import { containsStory, removeProcess, upsertProcess } from './processes';
+import { validateTimeline } from './timelineValidation';
+
+const base = createBlankTimeline('guest', 'Автор');
+const war = {
+  id: 'war',
+  title: 'Северная война',
+  startDate: yearDate(1700),
+  endDate: yearDate(1721),
+  description: 'Балтика',
+  categoryId: base.categories[0].id,
+};
+const other = { ...war, id: 'other', startDate: yearDate(1701), endDate: yearDate(1714) };
+const timeline = upsertProcess(upsertProcess(base, war), other);
+const child = createStory(timeline, 'child', 'guest', 'Полтава', yearDate(1709), war.categoryId, war.id);
+const standalone = createStory(timeline, 'free', 'guest', 'Событие', yearDate(1709), '');
+const full = addTimelineStories(timeline, [child, standalone]);
+
+test('links use ids even for overlapping processes with identical titles and dates', () => {
+  assert.equal(validateTimeline(full), null);
+  assert.equal(full.startYear, 1700);
+  assert.deepEqual(base.processes, []);
+  const moved = changeCategories(full, []);
+  assert.equal(moved.processes[0].categoryId, '');
+  assert.equal(moved.stories[0].processId, war.id);
+  const after = removeProcess(full, war.id);
+  assert.deepEqual(after.processes, [other]);
+  assert.ok(!('processId' in after.stories[0]));
+  assert.equal(after.stories[1], full.stories[1]);
+  assert.equal(full.stories[0].processId, war.id);
+});
+
+test('old projects, local storage and JSON roundtrip, missing and invalid references', () => {
+  const legacy = { ...base, processes: undefined };
+  assert.deepEqual(decodeTimeline(legacy).processes, []);
+  assert.deepEqual(sanitizeImportedTimeline(legacy, base, 'guest')?.processes, []);
+  assert.deepEqual(decodeTimeline(JSON.parse(JSON.stringify(full))).processes, [war, other]);
+  assert.equal(sanitizeImportedTimeline(full, base, 'guest')?.stories[0].processId, war.id);
+  for (const processes of [
+    [],
+    [war, war],
+    [{ ...war, categoryId: 'missing' }],
+    [{ ...war, endDate: yearDate(1708) }],
+  ]) {
+    const invalid = { ...full, processes };
+    assert.ok(validateTimeline(invalid));
+    assert.throws(() => decodeTimeline(invalid));
+    assert.equal(sanitizeImportedTimeline(invalid, base, 'guest'), null);
+  }
+});
+
+test('partial ending dates include their entire unit, including leap day and BC/AD', () => {
+  assert.ok(containsStory(war, { ...child, endDate: { ...yearDate(1721), month: 12, day: 31 } }));
+  assert.ok(!containsStory(war, { ...child, endDate: yearDate(1722) }));
+  const p = { ...war, startDate: yearDate(-1), endDate: { ...yearDate(0), month: 2 } };
+  assert.ok(containsStory(p, { startDate: { ...yearDate(0), month: 2, day: 29 }, endDate: null }));
+  assert.ok(!containsStory(p, { startDate: yearDate(0), endDate: yearDate(1) }));
+});
+
+test('bands clip to viewport and zoom reveals cards without collisions for equal dates', () => {
+  assert.equal(processGeometry(war, timeViewport(2000, 100, 1000)), null);
+  const distant = processGeometry(war, timeViewport(1700, 500, 1000))!;
+  assert.equal(distant.width, 44);
+  assert.ok(!distant.detailed);
+  const close = processGeometry(war, timeViewport(1709, 10, 1000))!;
+  assert.equal(close.width, 1000);
+  assert.ok(close.detailed);
+  for (const width of [320, 480, 601, 940, 1700]) {
+    const cards = processCards(Array(18).fill(child), close.start, close.end, width);
+    cards.forEach((card, i) => {
+      assert.ok(card.left >= 0 && card.left + card.size <= width);
+      assert.equal(card.anchor, width / 2);
+      if (i && cards[i - 1].row === card.row) assert.ok(cards[i - 1].left + card.size < card.left);
+    });
+  }
+});

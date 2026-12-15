@@ -1,3 +1,5 @@
+import { processGeometry } from './processGeometry';
+import { ProcessTracks, type ProcessTrackProps } from './ProcessTracks';
 import { Film, Image as ImageIcon, Music, Pencil } from 'lucide-react';
 
 import { formatDateRange } from '../../utils/dateUtils';
@@ -9,6 +11,7 @@ import type { TimelineCanvasProps, ImageFailures } from './types';
 
 export function Timeline2D({
   canvas,
+  processes,
   viewport,
   activities,
   tools,
@@ -16,6 +19,7 @@ export function Timeline2D({
   headingFontClass,
 }: {
   canvas: TimelineCanvasProps;
+  processes: ProcessTrackProps;
   viewport: TimelineLayout;
   activities: ReturnType<typeof useActivities>;
   tools: ReturnType<typeof useCanvasTools>;
@@ -23,6 +27,7 @@ export function Timeline2D({
   headingFontClass: string;
 }) {
   const { timeline, selectedStoryId, onEditStory, canEdit } = canvas;
+  const hasProcess = processes.processes.some(p => processGeometry(p, processes.viewport));
   const { columns, placed2D, height, bands } = viewport;
   const { tourStory } = activities;
   const { fullscreen, expanded, onOpenStoryModal } = tools;
@@ -61,8 +66,12 @@ export function Timeline2D({
 
       {/* Story Cards Layer */}
       <div className="absolute inset-0 z-20 overflow-y-auto lenta-scroll linear-scroll">
-        <div className="relative min-h-full" style={{ height }}>
-          {placed2D.length === 0 && (
+        <ProcessTracks {...processes} />
+        <div
+          className={hasProcess ? 'relative' : 'relative min-h-full'}
+          style={{ height: hasProcess && !placed2D.length ? 0 : height }}
+        >
+          {placed2D.length === 0 && !hasProcess && (
             <div className="flex h-full items-center justify-center p-6">
               <div className="max-w-sm rounded-xl border border-white/15 bg-black/45 px-6 py-5 text-center backdrop-blur-md">
                 <p className="text-sm font-semibold text-white">В этом отрезке времени историй пока нет</p>

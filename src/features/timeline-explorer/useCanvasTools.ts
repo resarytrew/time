@@ -2,6 +2,7 @@ import { type WheelCommand } from '../../components/CommandWheel';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Filter,
+  CalendarPlus,
   CalendarRange,
   Copy,
   TextCursorInput,
@@ -13,9 +14,9 @@ import {
   Plus,
   Play,
   Search,
-  Palette,
 } from 'lucide-react';
-import type { Story } from '../../types/timeline';
+import { ProcessIcon } from '../../components/ProcessIcon';
+import type { HistoricalProcess, Story } from '../../types/timeline';
 import type { TimelineViewportModel, Navigation } from './timelineGeometry';
 import { useActivities } from './useActivities';
 import type { TimelineCanvasProps } from './types';
@@ -28,7 +29,7 @@ export function useCanvasTools(
   sortedAllStories: Story[],
 ) {
   const { onOpenStoryModal: openStoryModal } = props;
-  const { onDuplicate, timeline, onZoomChange, onEditStory, onCreateAt, onPanel, canEdit, onOpenAppearance } = props;
+  const { onDuplicate, timeline, onZoomChange, onEditStory, onCreateAt, onPanel, canEdit } = props;
   const { visibleSpan, setJumpId, jumpToAdjacentStory, fitRange } = viewport;
   const { round, comparison, listOpen, tour, tourStory, goToTourStep, setQuiz, setCompare, setListOpen, setTour } =
     activities;
@@ -38,6 +39,11 @@ export function useCanvasTools(
   const [backgroundVisible, setBackgroundVisible] = useState(true);
   const [shortcutsVisible, setShortcutsVisible] = useState(false);
   const [popup, setPopup] = useState<'tools' | 'filters' | 'search' | 'view' | null>(null);
+  const { modalProcessId, setModalProcessId } = props;
+  const openProcess = (process: HistoricalProcess) => {
+    setPopup(null);
+    setModalProcessId(process.id);
+  };
   const [wheel, setWheel] = useState<{ id?: string; x?: number; y?: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const wheelOrigin = useRef<HTMLElement | null>(null);
@@ -128,9 +134,17 @@ export function useCanvasTools(
     }
   };
 
-  const onOpenStoryModal = (story: Story) => {
+  const exitImmersiveMode = () => {
     if (document.fullscreenElement === canvasRef.current) void document.exitFullscreen().catch(() => {});
     setExpanded(false);
+  };
+  const onOpenAbout = () => {
+    setPopup(null);
+    exitImmersiveMode();
+    props.onOpenAbout();
+  };
+  const onOpenStoryModal = (story: Story) => {
+    exitImmersiveMode();
     openStoryModal(story);
   };
   const handleStageKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -204,9 +218,10 @@ export function useCanvasTools(
     if (editable) {
       commands.push(
         { icon: Layers, title: 'Категории', run: () => onPanel?.('categories') },
+        { icon: ProcessIcon, title: 'Процесс', run: () => onPanel?.('processes') },
+        { icon: CalendarPlus, title: 'Событие', run: () => onCreateAt?.(props.centerYear, undefined, visibleSpan) },
         { icon: CalendarRange, title: 'Периоды', run: () => onPanel?.('periods') },
       );
-      if (onOpenAppearance) commands.push({ icon: Palette, title: 'Оформление', run: onOpenAppearance });
     }
     commands.push({ icon: ChartNoAxesGantt, title: 'Вид ленты', run: () => toggle('view') });
     if (timeline.categories.length) commands.push({ icon: Filter, title: 'Фильтры', run: () => toggle('filters') });
@@ -215,6 +230,9 @@ export function useCanvasTools(
       commands.push({ icon: Play, title: 'Автопоказ', run: () => goToTourStep(0, true) });
   }
   return {
+    openProcess,
+    activeProcess: timeline.processes.find(p => p.id === modalProcessId),
+    closeProcess: () => setModalProcessId(null),
     canvasRef,
     fullscreen,
     expanded,
@@ -227,6 +245,7 @@ export function useCanvasTools(
     editable,
     toggle,
     toggleFullscreen,
+    onOpenAbout,
     onOpenStoryModal,
     handleStageKeys,
     launchWheel,

@@ -81,7 +81,8 @@ export const saveTimelineToFirestore = (
   user: Pick<User, 'uid' | 'displayName' | 'email'>,
   groupOnly: boolean,
   revision: number | null,
-) => commitTimeline(db, timeline, previous, user, groupOnly, revision);
+  previousProcesses: TimelineData['processes'] = [],
+) => commitTimeline(db, timeline, previous, user, groupOnly, revision, previousProcesses);
 export const watchEditor = (id: string, uid: string, notify: (role: 'editor' | null) => void) =>
   watchEditorRole(db, id, uid, notify);
 
@@ -111,14 +112,16 @@ export async function deleteTimelineFromFirestore(timelineId: string): Promise<v
   try {
     // Delete nested subcollections first (stories, editors, config docs).
     const parent = doc(db, path);
-    while (true) {
-      const page = await getDocs(query(collection(parent, 'stories'), limit(200)));
-      if (page.empty) break;
-      await runTransaction(db, async (tx) => {
-        const current = await tx.get(parent);
-        tx.update(parent, { revision: (current.data()?.revision ?? 0) + 1, updatedAt: serverTimestamp() });
-        for (const story of page.docs) tx.delete(story.ref);
-      });
+    for (const kind of ['stories', 'processes']) {
+      while (true) {
+        const page = await getDocs(query(collection(parent, kind), limit(200)));
+        if (page.empty) break;
+        await runTransaction(db, async (tx) => {
+          const current = await tx.get(parent);
+          tx.update(parent, { revision: (current.data()?.revision ?? 0) + 1, updatedAt: serverTimestamp() });
+          for (const item of page.docs) tx.delete(item.ref);
+        });
+      }
     }
     await deleteCollectionDocs(`timelines/${timelineId}/editors`);
     await deleteDoc(doc(parent, 'config', 'groupEdit'));

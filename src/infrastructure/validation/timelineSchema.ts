@@ -1,3 +1,4 @@
+import { processLinkIssue } from '../../domain/timeline/processes';
 import { z } from 'zod';
 import { validDate, dateToDecimalYear, fromHistoricalYear } from '../../domain/time/calendar';
 import type { TimelineData } from '../../types/timeline';
@@ -39,6 +40,7 @@ const story = z
     startDate: date,
     endDate: date.nullish().transform((v) => v ?? null),
     categoryId: text(128),
+    processId: id.optional(),
     groupName: z.string().max(80).optional(),
     tags: z.array(z.string().max(40)).max(15).default([]),
     link: url,
@@ -46,6 +48,14 @@ const story = z
   })
   .refine((s) => !s.endDate || dateToDecimalYear(s.startDate) <= dateToDecimalYear(s.endDate));
 const category = z.object({ id, title: z.string().max(120), color, description: text(400) });
+const historicalProcess = z.object({
+  id,
+  title: z.string().trim().min(1).max(160),
+  description: text(4000),
+  categoryId: z.union([id, z.literal('')]),
+  startDate: date,
+  endDate: date,
+});
 const period = z
   .object({ id, title: z.string().max(160), color, description: text(500), startDate: date, endDate: date })
   .refine((p) => dateToDecimalYear(p.startDate) <= dateToDecimalYear(p.endDate));
@@ -88,6 +98,7 @@ const fields = {
   look,
   settings,
   categories: z.array(category).max(20).refine(unique),
+  processes: z.array(historicalProcess).refine(unique).default([]),
   periods: z.array(period).max(30).refine(unique),
 };
 export const importSchema = z
@@ -126,11 +137,14 @@ export function decodeTimeline(input: unknown): TimelineData {
     endYear = convert(data.endYear);
   if (endYear <= startYear || data.stories.some((s) => s.timelineId !== data.id))
     throw new Error('Неверные границы или идентификатор проекта.');
-  return {
+  const timeline: TimelineData = {
     ...data,
     timeSystem: 'astronomical-v1',
     startYear,
     endYear,
     stories: data.stories.map((s) => ({ ...s, sortKey: dateToDecimalYear(s.startDate) })),
   };
+  const issue = processLinkIssue(timeline);
+  if (issue) throw new Error(issue.message);
+  return timeline;
 }

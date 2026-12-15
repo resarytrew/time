@@ -11,9 +11,9 @@ export interface CardPosition {
 
 // Project each batch onto a row with a fixed minimum separation. Joining
 // adjacent blocks keeps crowded dates close to their true positions.
-export function placeCards(stories: Story[], start: number, span: number, width: number, size: number, gap: number) {
+export function placeCards(stories: Story[], start: number, span: number, width: number, size: number, gap: number, inset = 0) {
   // A row sized to fit exactly can be a fraction of a pixel short after division.
-  const capacity = Math.max(1, Math.floor((width + gap + 1e-7) / (size + gap)));
+  const capacity = Math.max(1, Math.floor((width - 2 * inset + gap + 1e-7) / (size + gap)));
   const visible = stories
     .filter((s) => s.sortKey >= start && s.sortKey <= start + span)
     .sort((a, b) => a.sortKey - b.sortKey);
@@ -21,11 +21,11 @@ export function placeCards(stories: Story[], start: number, span: number, width:
   for (let offset = 0; offset < visible.length; offset += capacity) {
     const batch = visible.slice(offset, offset + capacity);
     const stride = size + gap;
-    const limit = Math.max(0, width - batch.length * stride + gap);
+    const limit = Math.max(0, width - 2 * inset - batch.length * stride + gap);
     const blocks: { value: number; count: number }[] = [];
     const anchors = batch.map((s) => ((s.sortKey - start) / span) * width);
     anchors.forEach((x, i) => {
-      let value = x - size / 2 - i * stride;
+      let value = x - inset - size / 2 - i * stride;
       let count = 1;
       while (blocks.length && blocks[blocks.length - 1].value > value) {
         const prev = blocks.pop()!;
@@ -41,7 +41,7 @@ export function placeCards(stories: Story[], start: number, span: number, width:
           story: batch[i],
           anchor: anchors[i],
           row: offset / capacity,
-          left: i * stride + Math.min(limit, Math.max(0, value)),
+          left: inset + i * stride + Math.min(limit, Math.max(0, value)),
         });
       }
     }

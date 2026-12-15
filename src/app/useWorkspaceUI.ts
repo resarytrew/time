@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { EditorTab, Story, TimelineData, TimelineLook } from '../types/timeline';
+import type { EditorTab, Story, StoryRequest, HistoricalProcess, TimelineData, TimelineLook } from '../types/timeline';
 
+import { dateToDecimalYear } from '../domain/time/calendar';
 import { computeInitialCenterYear } from '../features/timeline-explorer/timelineGeometry';
 export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, hasPendingAction: boolean) {
   const [centerYear, setCenterYear] = useState<number>(() => computeInitialCenterYear(draftTimeline));
@@ -10,9 +11,11 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
   const [viewerMode, setViewerMode] = useState<TimelineLook['viewMode'] | null>(null);
   const [viewZoom, setViewZoom] = useState<number | null>(null);
   const [previewMode, setPreviewMode] = useState(false);
-  const [createRequest, setCreateRequest] = useState<{ year: number; categoryId?: string; span?: number } | null>(null);
+  const [createRequest, setCreateRequest] = useState<StoryRequest | null>(null);
+  const [editProcessId, setEditProcessId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<EditorTab>('stories');
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
+  const [modalProcessId, setModalProcessId] = useState<string | null>(null);
   const [modalStoryId, setModalStoryId] = useState<string | null>(null);
 
   const [showAbout, setShowAbout] = useState(false);
@@ -34,6 +37,8 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
   };
   const openPanel = (tab: EditorTab, story?: Story) => {
     setProjectMenuOpen(false);
+    setEditProcessId(null);
+    setCreateRequest(null);
     setPanelSession((n) => n + 1);
     setSelectedStoryId(story?.id ?? null);
     setActiveTab(tab);
@@ -43,8 +48,17 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
     openPanel('stories');
     setCreateRequest({ year, categoryId, span });
   };
+  function openProcesses(process?: HistoricalProcess) {
+    openPanel('processes');
+    setEditProcessId(process?.id ?? null);
+  }
+  function createInProcess(process: HistoricalProcess) {
+    openPanel('stories');
+    setCreateRequest({ year: dateToDecimalYear(process.startDate), categoryId: process.categoryId, processId: process.id });
+  }
   useEffect(() => {
     closeEditor();
+    setModalProcessId(null);
     setViewerMode(null);
     setViewZoom(null);
   }, [draftTimeline.id]);
@@ -141,6 +155,8 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
     setActiveTab,
     selectedStoryId,
     setSelectedStoryId,
+    setModalProcessId,
+    modalProcessId,
     setModalStoryId,
     showAbout,
     setShowAbout,
@@ -155,6 +171,9 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
     closeEditor,
     openPanel,
     createAt,
+    editProcessId,
+    openProcesses,
+    createInProcess,
     navigateModal,
     togglePreview,
   };

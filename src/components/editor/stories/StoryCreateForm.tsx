@@ -1,3 +1,4 @@
+import { ProcessSelect } from '../ProcessSelect';
 import { ArrowLeft } from 'lucide-react';
 import { formatTimelineDate } from '../../../utils/dateUtils';
 import { DateFieldGroup } from '../DateFieldGroup';
@@ -5,6 +6,10 @@ import type { StoriesTabProps, StoryEditor } from './useStoryEditor';
 
 export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creation']; props: StoriesTabProps }) {
   const {
+    endDate,
+    setEndDate,
+    processId,
+    setProcessId,
     multi,
     lines,
     parsed,
@@ -29,19 +34,33 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
       <div className="flex items-center justify-between">
         <button
           type="button"
-          onClick={() => setIsCreating(false)}
+          onClick={() => (processId ? props.onOpenProcesses() : setIsCreating(false))}
           className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-600 hover:text-neutral-900"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Все события
+          {processId ? 'К процессам' : 'Все события'}
         </button>
       </div>
 
       <div className="creation-mode">
-        <button type="button" aria-pressed={!multi} onClick={() => setMulti(false)}>
+        <button
+          type="button"
+          aria-pressed={!multi}
+          onClick={() => {
+            setMulti(false);
+            setCreateError('');
+          }}
+        >
           Одно событие
         </button>
-        <button type="button" aria-pressed={multi} onClick={() => setMulti(true)}>
+        <button
+          type="button"
+          aria-pressed={multi}
+          onClick={() => {
+            setMulti(true);
+            setCreateError('');
+          }}
+        >
           Вставить список
         </button>
       </div>
@@ -53,6 +72,16 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
         }}
         className="space-y-4"
       >
+        <ProcessSelect
+          timeline={timeline}
+          value={processId}
+          onChange={(id) => {
+            setProcessId(id);
+            setCreateError('');
+            const parent = timeline.processes.find((p) => p.id === id);
+            if (parent) setNewCategory(parent.categoryId);
+          }}
+        />
         {multi ? (
           <>
             <label htmlFor="paste-list" className="text-neutral-700 text-sm">
@@ -63,7 +92,10 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
               autoFocus
               rows={6}
               value={lines}
-              onChange={(e) => setLines(e.target.value)}
+              onChange={(e) => {
+                setLines(e.target.value);
+                setCreateError('');
+              }}
               placeholder={'1957 — Первый спутник\n12 апреля 1961 — Полёт Гагарина'}
               className="mt-2 w-full bg-white rounded-lg border border-neutral-300 p-3 text-sm"
             />
@@ -116,7 +148,6 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
                 autoFocus
                 className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-none"
               />
-              {createError && <p className="mt-1 text-xs font-medium text-rose-600">{createError}</p>}
             </div>
 
             <DateFieldGroup
@@ -127,6 +158,27 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
                 setCreateError('');
               }}
             />
+            {endDate && (
+              <DateFieldGroup
+                label="Окончание события"
+                value={endDate}
+                compact
+                onChange={(date) => {
+                  setEndDate(date);
+                  setCreateError('');
+                }}
+              />
+            )}
+            <button
+              type="button"
+              className="text-blue-600 font-semibold"
+              onClick={() => {
+                setEndDate(endDate ? null : newDate);
+                setCreateError('');
+              }}
+            >
+              {endDate ? 'Убрать дату окончания' : '+ Добавить дату окончания'}
+            </button>
           </>
         )}
 
@@ -151,6 +203,11 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
           </div>
         )}
 
+        {createError && (
+          <p role="alert" className="text-xs font-medium text-rose-600">
+            {createError}
+          </p>
+        )}
         <button
           type="submit"
           disabled={multi && (!parsed.length || parsed.some((row) => row.error))}

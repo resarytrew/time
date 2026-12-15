@@ -1,9 +1,10 @@
+import { containsStory } from '../../../domain/timeline/processes';
 import { createStory as buildStory } from '../../../domain/timeline/timelineOperations';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TimelineDate } from '../../../types/timeline';
 import { cursorDate } from '../../../utils/boardLayout';
 import { parseEventLines } from '../../../utils/eventPaste';
-import { validDate } from '../../../utils/dateUtils';
+import { dateToDecimalYear, validDate } from '../../../utils/dateUtils';
 import type { StoriesTabProps } from './useStoryEditor';
 
 export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: boolean) => void) {
@@ -24,6 +25,9 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
   const newTitleRef = useRef<HTMLInputElement>(null);
   const [lastAddedTitle, setLastAddedTitle] = useState('');
   const [newTitle, setNewTitle] = useState('');
+  const [processId, setProcessId] = useState('');
+  const process = timeline.processes.find((p) => p.id === processId);
+  const [endDate, setEndDate] = useState<TimelineDate | null>(null);
   const [newCategory, setNewCategory] = useState('');
   const [newDate, setNewDate] = useState<TimelineDate>(() =>
     cursorDate((timeline.startYear + timeline.endYear) / 2, 100),
@@ -40,7 +44,10 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     setLastAddedTitle('');
     setNewTitle('');
     setNewCategory(createRequest.categoryId ?? timeline.categories[0]?.id ?? '');
-    setNewDate(cursorDate(createRequest.year, createRequest.span ?? 100));
+    setProcessId(createRequest.processId ?? '');
+    setEndDate(null);
+    const parent = timeline.processes.find((p) => p.id === createRequest.processId);
+    setNewDate(parent?.startDate ?? cursorDate(createRequest.year, createRequest.span ?? 100));
     onSelectStory(null);
     onCreateRequestHandled();
   }, [createRequest, onSelectStory, onCreateRequestHandled]);
@@ -49,13 +56,22 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     if (selectedStoryId) setIsCreating(false);
   }, [selectedStoryId]);
   const createStory = (continueAdding: boolean) => {
+    if (processId && !process) {
+      setCreateError('Процесс удалён. Выберите другой процесс или отдельное событие.');
+      return;
+    }
     if (multi) {
       if (!parsed.length || parsed.some((row) => row.error)) return;
       const batch = parsed.map((row) =>
-        buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, row.title, row.date!, newCategory),
+        buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, row.title, row.date!, newCategory, processId),
       );
+      const outside = process && batch.findIndex((s) => !containsStory(process, s));
+      if (outside != null && outside >= 0) {
+        setCreateError('Строка ' + parsed[outside].number + ' выходит за границы процесса.');
+        return;
+      }
       onAddStory(batch);
-      onFocusStoryDate(batch[0].sortKey);
+      if (!processId) onFocusStoryDate(batch[0].sortKey);
       setLines('');
       setIsCreating(false);
       setMulti(false);
@@ -69,12 +85,24 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
       setCreateError('Укажите название события.');
       return;
     }
-    const story = buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, newTitle, newDate, newCategory);
+    const story = {
+      ...buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, newTitle, newDate, newCategory, processId),
+      endDate,
+    };
+    if (endDate && (!validDate(endDate) || dateToDecimalYear(endDate) < story.sortKey)) {
+      setCreateError('Проверьте дату окончания события.');
+      return;
+    }
+    if (process && !containsStory(process, story)) {
+      setCreateError('Укажите даты в пределах выбранного процесса.');
+      return;
+    }
     onAddStory(story);
     onFocusStoryDate(story.sortKey);
     setNewTitle('');
     if (continueAdding) {
       setLastAddedTitle(story.title);
+      setEndDate(null);
       newTitleRef.current?.focus();
       return;
     }
@@ -83,6 +111,10 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     onSelectStory(story.id);
   };
   return {
+    endDate,
+    setEndDate,
+    processId,
+    setProcessId,
     multi,
     lines,
     parsed,

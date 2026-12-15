@@ -1,5 +1,6 @@
 import {
   doc,
+  deleteField,
   onSnapshot,
   collection,
   query,
@@ -33,6 +34,7 @@ function sanitizeStoryPayload(story: Story, timelineId: string, authorId: string
     startDate: story.startDate,
     endDate: story.endDate ?? null,
     sortKey: Number.isFinite(story.sortKey) ? story.sortKey : 0,
+    ...(story.processId ? { processId: story.processId } : {}),
     categoryId: clampStr(story.categoryId, 128),
     ...(story.groupName !== undefined ? { groupName: normalizeStoryGroup(story.groupName) } : {}),
     tags: (story.tags || [])
@@ -101,10 +103,14 @@ export async function loadTimeline(db: Firestore, id: string): Promise<TimelineS
       if (page.size < 150) break;
       cursor = page.docs[page.size - 1].id;
     }
+    const processes = (await getDocsFromServer(collection(parent, 'processes'))).docs.map((item) => ({
+      ...item.data(),
+      id: item.id,
+    }));
     const last = await getDocFromServer(parent);
     if (!last.exists()) return null;
     if (version !== revision(last.data())) continue;
-    const timeline = decodeTimeline({ ...last.data(), id, stories });
+    const timeline = decodeTimeline({ ...last.data(), id, stories, processes });
     timeline.stories.sort((a, b) => a.sortKey - b.sortKey);
     return { timeline, revision: version };
   }
@@ -120,8 +126,11 @@ export async function commitTimeline(
   actor: Actor,
   groupOnly: boolean,
   expected: number | null,
+  previousProcesses: TimelineData['processes'] = [],
 ): Promise<TimelineSnapshot> {
   const parent = doc(db, 'timelines', timeline.id);
+  const beforeProcesses = new Map((expected === null ? [] : previousProcesses).map((p) => [p.id, p]));
+  const processIds = new Set(timeline.processes.map((p) => p.id));
   const before = new Map((expected === null ? [] : previous).map((s) => [s.id, s]));
   const ids = new Set(timeline.stories.map((s) => s.id));
   const changes = timeline.stories.filter((s) => JSON.stringify(s) !== JSON.stringify(before.get(s.id)));
@@ -145,13 +154,25 @@ export async function commitTimeline(
       );
       if (groupOnly && !data) throw new RevisionConflict();
       const patch = groupOnly ? { categories: meta.categories, periods: meta.periods } : meta;
-      const saved = decodeTimeline({ ...data, ...patch, stories, isDemo: false });
+      const saved = decodeTimeline({ ...data, ...patch, stories, processes: timeline.processes, isDemo: false });
       if (data) tx.update(parent, { ...patch, ...stamp });
       else tx.set(parent, { ...meta, ...stamp, createdAt: serverTimestamp() });
+      for (const process of saved.processes) {
+        if (JSON.stringify(process) !== JSON.stringify(beforeProcesses.get(process.id))) {
+          tx.set(doc(parent, 'processes', process.id), process);
+        }
+      }
+      for (const id of beforeProcesses.keys()) {
+        if (!processIds.has(id)) tx.delete(doc(parent, 'processes', id));
+      }
       for (const story of changes) {
         const ref = doc(collection(parent, 'stories'), story.id);
         const payload = { ...payloads.get(story.id)!, updatedAt: serverTimestamp() };
-        if (before.has(story.id)) tx.update(ref, payload);
+        if (before.has(story.id))
+          tx.update(ref, {
+            ...payload,
+            ...(before.get(story.id)?.processId && !story.processId ? { processId: deleteField() } : {}),
+          });
         else tx.set(ref, { ...payload, createdAt: serverTimestamp() });
       }
       for (const id of removed) tx.delete(doc(collection(parent, 'stories'), id));

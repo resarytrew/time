@@ -246,12 +246,10 @@ button.surface,
   translate: -50% 0;
 }
 
-/* Account and timeline navigation lives beside the view controls, not under
-   the timeline title. The canvas controls occupy the rightmost ~180px. */
 .account-menu-wrap {
   position: absolute;
   top: 7px;
-  right: 190px;
+  right: 14px;
   pointer-events: auto;
 }
 .studio-header .account-trigger {
@@ -261,8 +259,8 @@ button.surface,
   padding: 3px;
   border: 1px solid #ffffff45;
   border-radius: 50%;
-  background: #27313b;
-  box-shadow: 0 2px 9px #0005;
+  background: var(--surface);
+  box-shadow: var(--bevel);
   color: #e7f1ff;
 }
 .studio-header .account-trigger:hover,
@@ -290,12 +288,12 @@ button.surface,
   height: 100%;
   object-fit: cover;
 }
-.account-menu {
+.pop-menu.account-menu {
   right: 0;
   left: auto;
   width: 278px;
   min-width: 0;
-  max-width: calc(100vw - 20px);
+  max-width: calc(100cqw - 24px);
 }
 .account-menu-identity {
   display: grid;
@@ -332,10 +330,23 @@ button.surface,
   width: 268px;
   height: 324px;
 }
+.canvas-tools .panel-shell {
+  height: auto;
+}
+.canvas-tools .wide-edge {
+  display: none;
+}
+@container (width > 930px) {
+  .canvas-tools:has(.preview-action) .wide-edge {
+    display: block;
+  }
+  .canvas-tools:has(.preview-action) .compact-edge {
+    display: none;
+  }
+}
 .top-controls {
   height: 54px;
-  padding-right: 15px;
-  gap: 14px;
+  padding-right: 72px;
   justify-content: flex-end;
 }
 .top-controls .gear,
@@ -343,6 +354,17 @@ button.surface,
   padding: 0;
   width: 38px;
   height: 38px;
+}
+.top-controls .gear {
+  position: absolute;
+  right: 44px;
+  top: 48px;
+  color: var(--grey);
+}
+.top-controls .gear[aria-expanded='true'] {
+  color: #fff;
+  background-color: #35414c;
+  border-color: #ffffff52;
 }
 .gear svg {
   transition: transform 0.38s var(--spring);
@@ -360,7 +382,8 @@ button.surface,
 .zoom-stack {
   position: absolute;
   right: 13px;
-  top: 65px;
+  top: 91px;
+  min-width: 42px;
   gap: 9px;
 }
 .zoom-controls {
@@ -413,9 +436,6 @@ button.surface,
 .zoom-controls:is(:hover, :focus-within) output {
   opacity: 1;
 }
-.canvas-tools:not(:has(.zoom-controls)) .panel-shell {
-  height: 142px;
-}
 .pop-menu {
   position: absolute;
   pointer-events: auto;
@@ -446,9 +466,9 @@ button.surface,
   border-color: #ffffff1a;
   margin: 5px;
 }
-.tool-pop {
-  right: 14px;
-  top: 55px;
+.popup-tools {
+  right: 94px;
+  top: 48px;
 }
 .popup-view,
 .popup-search,
@@ -495,8 +515,12 @@ button.surface,
 [data-immersive='true'] .canvas-tools .panel-shell {
   display: none;
 }
-[data-immersive='true'] .top-controls {
-  padding-right: 15px;
+[data-immersive='true'] .gear {
+  top: 8px;
+  right: 15px;
+}
+[data-immersive='true'] .zoom-stack {
+  top: 55px;
 }
 .category-board {
   position: absolute;
@@ -1715,9 +1739,6 @@ button.surface,
   }
 }
 @container (max-width:930px) {
-  .account-menu-wrap {
-    right: 112px;
-  }
   .studio-header {
     height: 94px;
   }
@@ -1758,24 +1779,8 @@ button.surface,
     max-width: calc(100% - 489px);
     left: calc(50% + 84px);
   }
-  .canvas-tools {
-    width: 158px;
-  }
-  .top-controls {
-    gap: 7px;
-    padding-right: 9px;
-    height: 50px;
-  }
   .top-controls .preview-action {
     padding: 0;
-  }
-  .zoom-stack {
-    right: 7px;
-  }
-  .popup-view,
-  .popup-filters,
-  .popup-search {
-    left: calc(174px - 100cqw);
   }
   .active-actions {
     left: 276px;
@@ -1784,10 +1789,23 @@ button.surface,
 }
 @container (max-width:739px) {
   .account-menu-wrap {
-    right: 111px;
+    top: 5px;
+    right: 9px;
   }
-  .account-menu {
-    right: -95px;
+  .top-controls {
+    height: 50px;
+    gap: 8px;
+    padding-right: 57px;
+  }
+  .top-controls .gear {
+    position: static;
+  }
+  [data-immersive='true'] .top-controls {
+    padding-right: 9px;
+  }
+  .popup-tools {
+    top: 52px;
+    right: 9px;
   }
   .studio-header {
     height: 102px;
@@ -1832,14 +1850,17 @@ button.surface,
     width: 27px;
   }
   .canvas-tools {
-    width: 132px;
+    width: 140px;
     height: 50px;
+  }
+  .canvas-tools:has(.popup-tools) {
+    z-index: 47;
   }
   .popup-view,
   .popup-search,
   .popup-filters {
     bottom: calc(122px - 100dvh);
-    left: calc(142px - 100cqw);
+    left: calc(150px - 100cqw);
   }
   .studio-top button svg {
     height: 19px;
@@ -1862,7 +1883,7 @@ button.surface,
     gap: 3px;
     height: 34px;
   }
-  .zoom-stack {
+  .canvas-tools .zoom-stack {
     position: absolute;
     top: calc(100dvh - 54px);
     right: 9px;
@@ -1992,8 +2013,8 @@ button.surface,
   .zoom-controls input {
     height: 57px;
   }
-  .canvas-tools .panel-shell {
-    height: 294px;
+  .canvas-tools:has(.zoom-controls) .panel-shell {
+    height: 327px;
   }
   .navigator {
     height: 69px;

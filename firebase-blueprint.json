@@ -146,6 +146,21 @@
       },
       "required": ["code", "updatedAt"]
     },
+    "HistoricalProcess": {
+      "title": "HistoricalProcess",
+      "description": "A dated span in a timeline. Stories reference it by processId.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "categoryId": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{0,128}$" },
+        "startDate": { "type": "object", "required": ["year", "era"] },
+        "endDate": { "type": "object", "required": ["year", "era"] }
+      },
+      "required": ["id", "title", "description", "categoryId", "startDate", "endDate"]
+    },
     "TimelineStory": {
       "title": "TimelineStory",
       "description": "Individual multimedia story placed along a timeline.",
@@ -192,6 +207,7 @@
           "type": "string",
           "maxLength": 128
         },
+        "processId": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$" },
         "groupName": {
           "type": "string",
           "maxLength": 80
@@ -270,6 +286,10 @@
     "/timelines/{timelineId}": {
       "schema": { "$ref": "#/entities/Timeline" },
       "description": "Top-level multimedia timelines with owner/collaborator controls and privacy settings."
+    },
+    "/timelines/{timelineId}/processes/{processId}": {
+      "schema": { "$ref": "#/entities/HistoricalProcess" },
+      "description": "Historical processes scoped to the parent timeline and its revision."
     },
     "/timelines/{timelineId}/stories/{storyId}": {
       "schema": { "$ref": "#/entities/TimelineStory" },

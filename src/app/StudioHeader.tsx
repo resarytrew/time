@@ -3,13 +3,10 @@ import {
   Check,
   ChevronDown,
   Download,
-  FileText,
   FolderOpen,
-  Info,
   CircleHelp,
   Redo2,
   Undo2,
-  Settings,
   UserRound,
   LogOut,
   LogIn,
@@ -24,9 +21,7 @@ export function StudioHeader({ workspace, create }: { workspace: HeaderModel; cr
 
   const { history, draftTimeline, isDirty, changeHistory } = workspace.draft;
 
-  const { isOwner } = workspace.access;
-
-  const { projectMenuOpen, setProjectMenuOpen, setShowAbout, setShowHelp, setTimelinesModalMode, editing, openPanel } =
+  const { projectMenuOpen, setProjectMenuOpen, setShowHelp, setTimelinesModalMode, editing, openPanel } =
     workspace.ui;
 
   const { saveStatusText } = workspace.projects;
@@ -164,24 +159,11 @@ export function StudioHeader({ workspace, create }: { workspace: HeaderModel; cr
                 <FolderOpen />Мои ленты
               </button>
             )}
-            {editing && isOwner && (
-              <button type="button" onClick={() => openPanel('details')}>
-                <FileText />Название и даты
-              </button>
-            )}
-            {editing && isOwner && (
-              <button type="button" onClick={() => openPanel('settings')}>
-                <Settings />Настройки ленты
-              </button>
-            )}
             {editing && isDirty && (
               <button type="button" onClick={handleUndo}>
                 <Undo2 />Сбросить все правки
               </button>
             )}
-            <button type="button" onClick={() => setShowAbout(true)}>
-              <Info />О ленте
-            </button>
             <button type="button" onClick={() => setShowHelp(true)}>
               <CircleHelp />Справка
             </button>

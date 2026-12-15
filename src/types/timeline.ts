@@ -23,6 +23,13 @@ export interface MediaItem {
   index: number; // Lowest number = primary image for story
 }
 
+export interface StoryRequest {
+  year: number;
+  categoryId?: string;
+  span?: number;
+  processId?: string;
+}
+
 export interface Story {
   id: string;
   timelineId: string;
@@ -34,6 +41,7 @@ export interface Story {
   endDate: TimelineDate | null;
   sortKey: number;
   categoryId: string;
+  processId?: string;
   groupName?: string;
   tags: string[];
   link: string;
@@ -45,6 +53,15 @@ export interface Category {
   title: string;
   color: string;
   description?: string;
+}
+
+export interface HistoricalProcess {
+  id: string;
+  title: string;
+  startDate: TimelineDate;
+  endDate: TimelineDate;
+  description: string;
+  categoryId: string;
 }
 
 export interface Period {
@@ -104,6 +121,7 @@ export interface TimelineData {
   settings: TimelineSettings;
   categories: Category[];
   periods: Period[];
+  processes: HistoricalProcess[];
   stories: Story[];
   isDemo?: boolean;
 }
@@ -121,6 +139,7 @@ export type EditorTab =
   | 'details'
   | 'look'
   | 'categories'
+  | 'processes'
   | 'periods'
   | 'share'
   | 'settings';

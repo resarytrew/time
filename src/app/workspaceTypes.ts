@@ -42,12 +42,10 @@ export interface HeaderModel {
   handleSave(): Promise<TimelineData | null>;
   handleUndo(): void;
   draft: Pick<DraftModel, 'history' | 'draftTimeline' | 'isDirty' | 'changeHistory'>;
-  access: Pick<TimelineAccess, 'isOwner'>;
   projects: { saveStatusText: string };
   ui: {
     projectMenuOpen: boolean;
     setProjectMenuOpen(open: boolean): void;
-    setShowAbout(open: boolean): void;
     setShowHelp(open: boolean): void;
     setTimelinesModalMode(mode: 'account' | 'timelines'): void;
     editing: boolean;
