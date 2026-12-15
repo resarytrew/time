@@ -6,7 +6,7 @@ const BUILT_IN = /^\/(?:src\/assets\/|space\/|assets\/aistudio\/|fonts\/|lenta\.
 
 function appBase(): string {
   // The Node-based tests have no Vite import.meta.env.
-  return import.meta.env?.BASE_URL ?? '/';
+  return typeof import.meta.env === 'undefined' ? '/' : import.meta.env.BASE_URL;
 }
 
 function prefix(base: string): string {
