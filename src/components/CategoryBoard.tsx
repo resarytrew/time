@@ -7,6 +7,7 @@ import {
   formatTimelineDate,
   formatDecimalYearIndicator,
 } from '../utils/dateUtils';
+import { useProcessDrag } from '../features/timeline-explorer/useProcessDrag';
 import { ProcessTracks, type ProcessTrackProps } from '../features/timeline-explorer/ProcessTracks';
 import { boardGeometry, layoutLane } from '../features/timeline-explorer/boardGeometry';
 import { dateToDecimalYear } from '../domain/time/calendar';
@@ -26,6 +27,7 @@ interface Props {
   onOpen: (story: Story) => void;
   onEdit?: (story: Story) => void;
   onMove?: (story: Story) => void;
+  onMoveProcess?: (id: string, categoryId: string) => void;
   onDuplicate?: (story: Story) => void;
   onWheelMenu?: (story: Story, x: number, y: number) => void;
   contextId?: string;
@@ -49,6 +51,7 @@ export function CategoryBoard({
   onEdit,
   onCreate,
   onMove,
+  onMoveProcess,
   onFocusPeriod,
   onWheelMenu,
   onDuplicate,
@@ -57,6 +60,19 @@ export function CategoryBoard({
   onRename,
 }: Props) {
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  const processDrag = useProcessDrag(
+    onMoveProcess &&
+      ((id, categoryId) => {
+        onMoveProcess(id, categoryId);
+        setCollapsed((ids) => ids.filter((lane) => lane !== categoryId));
+        requestAnimationFrame(() => {
+          board.current
+            ?.querySelector('[data-process-id="' + CSS.escape(id) + '"] .proc-title')
+            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+      }),
+  );
+  const moving = processDrag.preview;
   const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
   const [hover, setHover] = useState<number | null>(null);
@@ -96,6 +112,7 @@ export function CategoryBoard({
   ) {
     lanes.push({ id: '', title: 'Без категории', color: '#9fb2c9' });
   }
+  const destination = moving && lanes.find((l) => l.id === moving.categoryId && l.id !== moving.process.categoryId);
   useEffect(() => {
     if (!selected) return;
     const card = board.current?.querySelector<HTMLElement>('[data-selected="true"]');
@@ -118,6 +135,7 @@ export function CategoryBoard({
       className="category-board"
       data-spacious={spacious}
       data-category-board
+      data-moving-process={!!moving}
       ref={board}
       style={
         {
@@ -198,7 +216,7 @@ export function CategoryBoard({
           </span>
         </div>
       )}
-      <div className="board-scroll lenta-scroll">
+      <div className="board-scroll lenta-scroll" ref={processDrag.scroll} onScroll={processDrag.onScroll}>
         {!lanes.length && <p className="category-empty">Включите хотя бы одну категорию в фильтрах.</p>}
         {lanes.map((category) => {
           const laneProcesses = processTracks.processes.filter((p) => p.categoryId === category.id);
@@ -224,7 +242,9 @@ export function CategoryBoard({
               className="category-lane"
               data-lane={category.id}
               data-folded={folded}
-              data-target={ghost?.overLane && ghost.story.categoryId === category.id}
+              data-target={
+                moving ? destination?.id === category.id : ghost?.overLane && ghost.story.categoryId === category.id
+              }
               style={{ '--lane': category.color } as React.CSSProperties}
             >
               <h2>
@@ -268,7 +288,12 @@ export function CategoryBoard({
                         <i key={col.key} className="lane-grid" style={{ left: col.leftPct + '%' }} />
                       ),
                   )}
-                  <ProcessTracks {...processTracks} processes={laneProcesses} />
+                  <ProcessTracks
+                    {...processTracks}
+                    processes={laneProcesses}
+                    dragHandle={processDrag.handle}
+                    draggingId={moving?.process.id}
+                  />
                   {!!groups.length && (
                     <div className="lane-groups">
                       {groups.map(({ id, group, from, to }) => {
@@ -501,6 +526,26 @@ export function CategoryBoard({
           );
         })}
       </div>
+      {moving && (
+        <div
+          className="drag-label process-drag-label"
+          style={{
+            left: clamp(moving.x + 14, 8, width - 260),
+            top: Math.max(8, moving.y - 78),
+            borderLeftColor: destination?.color ?? 'var(--proc)',
+          }}
+        >
+          <strong>{moving.process.title}</strong>
+          <span>
+            {destination
+              ? '→ ' + destination.title
+              : moving.categoryId === moving.process.categoryId
+                ? 'Выберите дорожку'
+                : 'Отпустите для отмены'}
+          </span>
+          <small>Событий · {timeline.stories.filter((s) => s.processId === moving.process.id).length}</small>
+        </div>
+      )}
       {ghost && (
         <div
           className="drag-label"

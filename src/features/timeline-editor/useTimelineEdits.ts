@@ -1,4 +1,4 @@
-import { upsertProcess, removeProcess, processEnd } from '../../domain/timeline/processes';
+import { moveProcess, upsertProcess, removeProcess, processEnd } from '../../domain/timeline/processes';
 import { dateToDecimalYear } from '../../domain/time/calendar';
 import { copyStory } from '../../utils/copyStory';
 import * as operations from '../../domain/timeline/timelineOperations';
@@ -175,6 +175,9 @@ export function useTimelineEdits({
   return {
     duplicateStory,
     toggleViewMode,
+    moveProcess(id: string, categoryId: string) {
+      if (canEdit && editing) setDraftTimeline((prev) => moveProcess(prev, id, categoryId));
+    },
     editorActions: {
       onSaveProcess: saveProcess,
       onDeleteProcess: deleteProcess,

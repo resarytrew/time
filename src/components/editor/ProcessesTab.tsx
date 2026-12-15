@@ -49,6 +49,15 @@ export function ProcessesTab({
   const [draft, setDraft] = useState<HistoricalProcess | null>(
     () => processes.find((p) => p.id === editProcessId) ?? (processes.length ? null : blankProcess(timeline)),
   );
+  // A move (or undo) on the board must not be overwritten by an already open form.
+  const currentCategory = processes.find((p) => p.id === draft?.id)?.categoryId;
+  useEffect(() => {
+    if (currentCategory !== undefined) {
+      setDraft((prev) =>
+        prev && prev.categoryId !== currentCategory ? { ...prev, categoryId: currentCategory } : prev,
+      );
+    }
+  }, [currentCategory]);
   const [open, setOpen] = useState<string[]>(() => processes.slice(0, 1).map((p) => p.id));
   const [highlight, setHighlight] = useState<string | null>(null);
   const tree = useRef<HTMLElement>(null);

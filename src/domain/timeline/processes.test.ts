@@ -7,7 +7,7 @@ import { timeViewport } from '../time/TimeViewport';
 import { yearDate } from '../time/calendar';
 import { processGeometry, processCards } from '../../features/timeline-explorer/processGeometry';
 import { addTimelineStories, changeCategories, createStory } from './timelineOperations';
-import { containsStory, removeProcess, upsertProcess } from './processes';
+import { containsStory, moveProcess, removeProcess, upsertProcess } from './processes';
 import { validateTimeline } from './timelineValidation';
 
 const base = createBlankTimeline('guest', 'Автор');
@@ -37,6 +37,35 @@ test('links use ids even for overlapping processes with identical titles and dat
   assert.ok(!('processId' in after.stories[0]));
   assert.equal(after.stories[1], full.stories[1]);
   assert.equal(full.stories[0].processId, war.id);
+});
+
+test('moving a process changes every linked category, never its dates or unrelated stories', () => {
+  const category = { id: 'target', title: 'История', color: '#113355' };
+  const draft = addTimelineStories({ ...full, categories: [...full.categories, category] }, [
+    { ...child, id: 'hidden', categoryId: '', endDate: yearDate(1711) },
+    { ...child, id: 'grouped', groupName: 'Группа' },
+    { ...child, id: 'other-child', processId: other.id },
+  ]);
+  const before = structuredClone(draft);
+  const moved = moveProcess(draft, war.id, category.id);
+  assert.deepEqual(draft, before);
+  assert.deepEqual(moved.processes[0], { ...war, categoryId: category.id });
+  assert.equal(moved.processes[1], draft.processes[1]);
+  for (const [i, s] of draft.stories.entries()) {
+    if (s.processId === war.id) {
+      assert.deepEqual(moved.stories[i], { ...s, categoryId: category.id, ...(s.groupName ? { groupName: '' } : {}) });
+    } else assert.equal(moved.stories[i], s);
+  }
+  assert.equal(validateTimeline(moved), null);
+  assert.deepEqual(
+    decodeTimeline(moved).stories.map((s) => s.processId),
+    draft.stories.map((s) => s.processId),
+  );
+  assert.equal(moveProcess(moved, war.id, category.id), moved);
+  assert.equal(moveProcess(moved, war.id, 'missing'), moved);
+  assert.equal(moveProcess(moved, 'missing', ''), moved);
+  assert.equal(moveProcess(moved, war.id, '').stories[0].categoryId, '');
+  assert.equal(moveProcess(timeline, war.id, '').processes[0].categoryId, '');
 });
 
 test('old projects, local storage and JSON roundtrip, missing and invalid references', () => {

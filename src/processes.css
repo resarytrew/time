@@ -347,6 +347,43 @@
   padding: 5px 0;
 }
 
+/* Moving a process preserves its horizontal position. */
+.proc-title[data-movable='true'] {
+  cursor: grab;
+}
+.category-board[data-moving-process='true'] :is(.category-lane, .category-lane *) {
+  cursor: grabbing;
+}
+.process-track[data-dragging='true'] {
+  opacity: 0.45;
+}
+.category-board[data-moving-process='true'] .category-lane[data-target='true'] {
+  box-shadow: inset 4px 0 var(--lane), inset 0 0 0 1px color-mix(in srgb, var(--lane) 44%, transparent);
+}
+.category-board[data-moving-process='true'] .category-lane[data-target='true'] .lane-toggle i {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--lane) 22%, transparent);
+}
+.drag-label.process-drag-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  max-width: 250px;
+  background: #282337;
+  border-color: var(--proc-edge);
+}
+.process-drag-label strong {
+  grid-column: 1 / -1;
+}
+.process-drag-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.process-drag-label small {
+  color: var(--proc);
+  font-size: 11px;
+  align-self: center;
+}
+
 /* Nested timeline bands */
 .process-track {
   position: relative;

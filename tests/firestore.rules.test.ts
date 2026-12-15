@@ -14,7 +14,7 @@ import {
 } from 'firebase/firestore';
 import { loadTimeline, commitTimeline, watchEditorRole } from '../src/infrastructure/firebase/timelineRepository';
 import { createBlankTimeline, createDemoTimeline } from '../src/data/demoTimeline';
-import { removeProcess } from '../src/domain/timeline/processes';
+import { moveProcess, removeProcess } from '../src/domain/timeline/processes';
 import { RevisionConflict } from '../src/application/timeline/projects';
 
 let env: RulesTestEnvironment;
@@ -185,7 +185,7 @@ test('public processes can be read but guests and unverified users cannot update
   }
 });
 
-test('owner can edit linked events with precise dates and update their process', async () => {
+test('owner can move a process and update all linked events with precise dates', async () => {
   const owner = db('owner'),
     t = sample(6);
   t.processes = [
@@ -205,14 +205,22 @@ test('owner can edit linked events with precise dates and update their process',
     endDate: { era: 'AD', year: 1961, month: 12, day: 31, hour: 23, minute: 59 },
   }));
   const saved = await commitTimeline(owner, t, [], actor('owner'), false, null);
-  const updated = {
-    ...t,
-    processes: [{ ...t.processes[0], description: 'Документы' }],
-    stories: t.stories.map((s) => ({ ...s, title: 'Новое название' })),
-  };
+  const target = t.categories[0].id;
+  const updated = moveProcess(
+    {
+      ...t,
+      processes: [{ ...t.processes[0], description: 'Документы' }],
+      stories: t.stories.map((s) => ({ ...s, title: 'Новое название' })),
+    },
+    'process',
+    target,
+  );
   await commitTimeline(owner, updated, saved.timeline.stories, actor('owner'), false, 1, t.processes);
   const read = await loadTimeline(owner, t.id);
   assert.equal(read?.timeline.processes[0].description, 'Документы');
+  assert.equal(read?.timeline.processes[0].categoryId, target);
+  assert.equal(read?.timeline.stories.length, 6);
+  assert.ok(read?.timeline.stories.every((s) => s.categoryId === target));
   assert.ok(read?.timeline.stories.every((s) => s.processId === 'process' && s.title === 'Новое название'));
 });
 

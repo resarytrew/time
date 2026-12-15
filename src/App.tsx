@@ -71,6 +71,7 @@ export default function App() {
           onEditProcess={editing ? ui.openProcesses : undefined}
           onCreateInProcess={editing ? ui.createInProcess : undefined}
           onPanel={editing ? ui.openPanel : undefined}
+          onMoveProcess={editing ? edits.moveProcess : undefined}
           onMoveStory={editing ? edits.editorActions.onUpdateStory : undefined}
           onToggleViewMode={edits.toggleViewMode}
           selectedStoryId={ui.selectedStoryId}

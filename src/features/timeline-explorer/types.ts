@@ -23,6 +23,7 @@ export interface TimelineCanvasProps {
   onEditProcess?: (process: HistoricalProcess) => void;
   onCreateInProcess?: (process: HistoricalProcess) => void;
   onPanel?: (tab: EditorTab) => void;
+  onMoveProcess?: (id: string, categoryId: string) => void;
   onMoveStory?: (story: Story) => void;
   canEdit: boolean;
   canEditTimelineMeta: boolean;

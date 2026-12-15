@@ -1,4 +1,5 @@
 import type { HistoricalProcess, Story, TimelineData, TimelineDate } from '../../types/timeline';
+import { bulkStories } from './timelineOperations';
 import { astronomicalYear, dateToDecimalYear, daysInYear, validDate, yearDate } from '../time/calendar';
 
 // Smaller than one minute even at the largest supported year. Absorbs
@@ -70,6 +71,19 @@ export function upsertProcess(t: TimelineData, process: HistoricalProcess, expan
     : [...t.processes, process];
   const next = { ...t, processes };
   return expandBounds ? includeProcessBounds(next) : next;
+}
+
+// A lane change is one history entry. Work from the draft, never the filtered viewport.
+export function moveProcess(t: TimelineData, id: string, categoryId: string): TimelineData {
+  const process = t.processes.find((p) => p.id === id);
+  if (!process || process.categoryId === categoryId || (categoryId && !t.categories.some((c) => c.id === categoryId)))
+    return t;
+
+  const members = t.stories.filter((s) => s.processId === id).map((s) => s.id);
+  return {
+    ...bulkStories(t, members, categoryId),
+    processes: t.processes.map((p) => (p.id === id ? { ...p, categoryId } : p)),
+  };
 }
 
 export function removeProcess(t: TimelineData, id: string): TimelineData {

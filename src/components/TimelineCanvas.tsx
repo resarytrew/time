@@ -69,7 +69,11 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
     commands,
     setRenaming,
   } = tools;
+  // Keep the process disclosure state when a track is reparented to another lane.
+  const [collapsedProcesses, setCollapsedProcesses] = useState<string[]>([]);
   const processTracks = {
+    collapsed: collapsedProcesses,
+    setCollapsed: setCollapsedProcesses,
     processes: filters.filteredProcesses,
     stories: filteredStories,
     viewport: viewport.window,
@@ -154,6 +158,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
             width={stageWidth}
             hidden={hiddenCategoryIds}
             selected={tourStory?.id ?? selectedStoryId ?? jumpId}
+            onMoveProcess={editable ? canvas.onMoveProcess : undefined}
             onMove={editable ? onMoveStory : undefined}
             onCreate={editable ? onCreateAt : undefined}
             onOpen={onOpenStoryModal}

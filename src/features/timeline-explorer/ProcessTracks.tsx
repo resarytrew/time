@@ -7,6 +7,7 @@ import { dateToDecimalYear } from '../../domain/time/calendar';
 import { processEnd } from '../../domain/timeline/processes';
 import { formatDateRange, processDates } from '../../utils/dateUtils';
 import { getPrimaryImage } from '../../utils/mediaUtils';
+import type { useProcessDrag } from './useProcessDrag';
 import { processCards, processGeometry } from './processGeometry';
 
 type ProcessAction = (p: HistoricalProcess) => void;
@@ -25,6 +26,10 @@ export interface ProcessTrackProps extends Actions {
   open: ProcessAction;
   onEditStory?: (story: Story) => void;
   compact?: boolean;
+  collapsed: string[];
+  setCollapsed: (ids: string[]) => void;
+  dragHandle?: ReturnType<typeof useProcessDrag>['handle'];
+  draggingId?: string;
 }
 
 export function ProcessTracks({
@@ -38,8 +43,11 @@ export function ProcessTracks({
   onCreate,
   fitRange,
   compact,
+  collapsed,
+  setCollapsed,
+  dragHandle,
+  draggingId,
 }: ProcessTrackProps) {
-  const [collapsed, setCollapsed] = useState<string[]>([]);
   const [requestedDetail, setRequestedDetail] = useState<string | null>(null);
   return [...processes]
     .sort((a, b) => dateToDecimalYear(a.startDate) - dateToDecimalYear(b.startDate))
@@ -66,6 +74,7 @@ export function ProcessTracks({
         <section
           key={p.id}
           data-process-id={p.id}
+          data-dragging={draggingId === p.id}
           className="process-track"
           aria-label={p.title}
           data-expanded={expanded}
@@ -90,8 +99,10 @@ export function ProcessTracks({
             )}
             <button
               className="proc-title"
+              data-movable={!!dragHandle}
+              {...dragHandle?.(p)}
               onClick={() => open(p)}
-              title={p.title + ' · ' + dates}
+              title={p.title + ' · ' + dates + (dragHandle ? ' · Перетащите в другую категорию вместе с событиями' : '')}
               aria-label={'Открыть процесс ' + p.title}
             >
               {box > 400 && <ProcessIcon size={19} />}
