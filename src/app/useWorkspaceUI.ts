@@ -51,7 +51,7 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
 
   useEffect(() => {
     const outside = (event: PointerEvent) => {
-      if (!(event.target as Element).closest('.project-switch')) setProjectMenuOpen(false);
+      if (!(event.target as Element).closest('.account-menu-wrap')) setProjectMenuOpen(false);
     };
     const key = (event: KeyboardEvent) => {
       if (
