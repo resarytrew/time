@@ -16,12 +16,16 @@ export function includeStoryBounds(t: TimelineData, stories: Story[]): TimelineD
   return { ...t, startYear, endYear };
 }
 
-function normalize(t: TimelineData, s: Story): Story {
-  const categoryId = t.categories.some((c) => c.id === s.categoryId) ? s.categoryId : '';
+function normalize(t: TimelineData, s: Story, previous?: Story): Story {
+  // Linking through either form should use the same lane as dropping onto a process.
+  const parent = s.processId && s.processId !== previous?.processId
+    ? t.processes.find((p) => p.id === s.processId)
+    : undefined;
+  const categoryId = parent?.categoryId ?? (t.categories.some((c) => c.id === s.categoryId) ? s.categoryId : '');
   return {
     ...s,
     categoryId,
-    ...(!categoryId && s.groupName ? { groupName: '' } : {}),
+    ...((!categoryId || categoryId !== s.categoryId) && s.groupName ? { groupName: '' } : {}),
     timelineId: t.id,
     sortKey: dateToDecimalYear(s.startDate),
   };
@@ -40,7 +44,7 @@ export function addTimelineStories(t: TimelineData, batch: Story[]) {
 export function updateTimelineStory(t: TimelineData, updated: Story): TimelineData {
   const existing = t.stories.find((s) => s.id === updated.id);
   if (!existing) return t;
-  const next = normalize(t, { ...updated, authorId: existing.authorId });
+  const next = normalize(t, { ...updated, authorId: existing.authorId }, existing);
   if (next.categoryId !== existing.categoryId) next.groupName = '';
   return includeStoryBounds({ ...t, stories: t.stories.map((s) => (s.id === next.id ? next : s)) }, [next]);
 }

@@ -2,8 +2,10 @@ import type { TimelineData } from '../types/timeline';
 import { demoPoster } from '../data/demoPoster';
 import { chronologyPoster } from './chronologyPoster';
 import { getPrimaryImage } from './mediaUtils';
+import { processDates } from './dateUtils';
 import { buildAxisColumns } from './timelineMath';
 import { block, cover, display, posterPhotos, rect, sans, slab, type Context } from './posterCanvas';
+import { processBars, processKeys, processMark, processStrip } from './posterProcesses';
 import {
   magazineLayout,
   type MagazineEdits,
@@ -54,7 +56,9 @@ function ruler(ctx: Context, start: number, span: number, y: number) {
 }
 
 async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
-  const { start, span, label } = posterRange(timeline.stories);
+  const { start, span, label } = posterRange(timeline.stories, timeline.processes);
+  const keys = processKeys(timeline.processes);
+  const project = (time: number) => trackLeft + ((time - start) / span) * trackWidth;
   const title = block(ctx, timeline.title || 'Лента', 1160, 61, 800, sans, 1.14);
   const axis = 74 + title.height;
   let y = axis + 12;
@@ -63,6 +67,12 @@ async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
     const color = accent(lane.color);
     const heading = block(ctx, lane.title, trackLeft - 40, 28, 800, sans, 1.17, 0.88);
     const laneTop = y;
+    if (lane.processes.length) {
+      const bars = processBars(lane.processes, project, trackLeft, trackLeft + trackWidth);
+      const strip = processStrip(ctx, bars, keys, color, '#172538', white);
+      paint.push(() => strip.draw(laneTop + 16));
+      y += strip.height + 12;
+    }
     for (const row of lane.rows) {
       const width = row.width;
       const top = y + 16;
@@ -84,6 +94,7 @@ async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
           );
           const name = block(ctx, story.title, textWidth, width > 350 ? 25 : 23, 800, sans, 1.15, 0.94);
           return {
+            key: story.processId && keys.get(story.processId),
             image,
             side,
             pad,
@@ -97,10 +108,10 @@ async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
       );
       const height = Math.max(146, ...cards.map((c) => c.textHeight + 26));
       const offset = Math.max(...cards.map((c) => Math.abs(c.dot - (c.x + width / 2)) - (width / 2 - 18)));
-      const base = top + height + (offset > 18 ? 42 : 24);
+      const base = top + height + (offset > 18 || cards.some((c) => c.key) ? 42 : 24);
       paint.push(() => {
         rect(ctx, trackLeft, base - 2, trackWidth, 4, 2, color);
-        for (const { image, side, pad, date, name, x, dot, textHeight } of cards) {
+        for (const { image, side, pad, date, name, x, dot, textHeight, key } of cards) {
           const stem = Math.max(x + 18, Math.min(x + width - 18, dot));
           ctx.strokeStyle = color;
           ctx.lineWidth = 3;
@@ -109,7 +120,8 @@ async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
           const mid = (top + height + base) / 2;
           ctx.bezierCurveTo(stem, mid + 4, dot, mid - 4, dot, base);
           ctx.stroke();
-          rect(ctx, dot - 7, base - 7, 14, 14, 7, color);
+          if (key) processMark(ctx, key, dot, base, color, '#080f1c');
+          else rect(ctx, dot - 7, base - 7, 14, 14, 7, color);
           rect(ctx, x, top, width, height, 17, '#172538');
           if (image) cover(ctx, image, x + 8, top + 8, side, height - 16, 11);
           const ty = top + (height - textHeight) / 2;
@@ -146,7 +158,7 @@ async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
 }
 
 async function magazine(ctx: Context, timeline: TimelineData, photos: Photos, edits?: MagazineEdits) {
-  const { label } = posterRange(timeline.stories);
+  const { label } = posterRange(timeline.stories, timeline.processes);
   const { chapters, covers } = magazineLayout(timeline, edits);
   const banner = await photos.first(covers, 3840);
   const demo = covers[0] === demoPoster.panoramicCover;
@@ -161,10 +173,28 @@ async function magazine(ctx: Context, timeline: TimelineData, photos: Photos, ed
     chapters.map(async (chapter) => {
       const image = await photos.first(chapter.photos, 1700);
       const heading = block(ctx, chapter.title, width, 36, 900, slab, 1.2, 0.9);
-      const items = chapter.stories.map((s) => {
-        const date = block(ctx, posterDate(s, timeline.settings.dateFormat), width, 20, 800, sans, 1.2, 0.94);
-        const name = block(ctx, s.title, width, 25, 800, sans, 1.16, 0.94);
-        return { date, name, height: date.height + name.height + 15 };
+      const items = chapter.sections.flatMap(({ process, stories }) => {
+        const indent = process ? 18 : 0;
+        const entries = stories.map((s) => {
+          const date = block(
+            ctx,
+            posterDate(s, timeline.settings.dateFormat),
+            width - indent,
+            20,
+            800,
+            sans,
+            1.2,
+            0.94,
+          );
+          const name = block(ctx, s.title, width - indent, 25, 800, sans, 1.16, 0.94);
+          return { date, name, indent, height: date.height + name.height + 15 };
+        });
+        if (process && (chapter.sections.length > 1 || chapter.title !== process.title)) {
+          const date = block(ctx, processDates(process), width, 21, 800, sans);
+          const name = block(ctx, process.title, width, 28, 900, slab);
+          entries.unshift({ date, name, indent: 0, height: date.height + name.height + 15 });
+        }
+        return entries;
       });
       return { image, heading, items, range: chapter.range };
     }),
@@ -204,9 +234,10 @@ async function magazine(ctx: Context, timeline: TimelineData, photos: Photos, ed
         heading.draw(x, hero + 65, '#16130f');
         if (image) cover(ctx, image, x - 6, photoTop, stride - 36, photoHeight);
         let top = image ? contentTop : photoTop;
-        for (const { date, name, height: h } of items) {
-          date.draw(x, top, '#98180d');
-          name.draw(x, top + date.height + 3, '#12110f');
+        for (const { date, name, height: h, indent } of items) {
+          if (indent) rect(ctx, x, top, 4, h - 4, 2, '#bb6e48');
+          date.draw(x + indent, top, '#98180d');
+          name.draw(x + indent, top + date.height + 3, '#12110f');
           top += h;
         }
       });

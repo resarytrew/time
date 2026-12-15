@@ -4,6 +4,7 @@ import { buildAxisColumns } from './timelineMath';
 import { chronologyLayout, chronologyYears, inset } from './chronologyLayout';
 import { posterDate, posterDimensions, posterWidth as W } from './posterLayout';
 import { block, cover, display, rect, slab, type Context, type posterPhotos } from './posterCanvas';
+import { processKeys, processMark, processStrip } from './posterProcesses';
 
 const ink = '#281a12',
   wine = '#941c12',
@@ -35,7 +36,8 @@ function drawRuler(ctx: Context, axis: Layout, y: number) {
     const label = col.label;
     if (
       ticks.some(
-        (t) => Math.abs(x(t.time) - x(time)) < (ctx.measureText(t.label).width + ctx.measureText(label).width) / 2 + 22,
+        (t) =>
+          Math.abs(x(t.time) - x(time)) < (ctx.measureText(t.label).width + ctx.measureText(label).width) / 2 + 22,
       )
     )
       continue;
@@ -56,6 +58,9 @@ export async function chronologyPoster(
   images?: ReadonlyMap<string, string>,
 ) {
   const axis = chronologyLayout(timeline);
+  const keys = processKeys(timeline.processes);
+  const teal = '#195957';
+  const processes = processStrip(ctx, axis.processes, keys, teal, '#d7e8d9', ink);
   const head = (size: number) =>
     block(ctx, (timeline.title || 'Лента').toUpperCase(), W - 144, size, 700, display, 1.1, 0.94);
   let title = head(61);
@@ -71,7 +76,7 @@ export async function chronologyPoster(
     return { ...b, size, measure, factor, wrapped };
   });
   const bandHeight = Math.max(52, ...bands.map((b) => (b.wrapped ? b.wrapped.height + b.size + 14 : 0)));
-  const stripHeight = (1 + Math.max(-1, ...bands.map((b) => b.row))) * bandHeight;
+  const stripHeight = (1 + Math.max(-1, ...bands.map((b) => b.row))) * bandHeight + processes.height;
 
   async function measureColumn(group: Layout['upper'][number], index: number) {
     const { center, width, events } = group;
@@ -105,7 +110,8 @@ export async function chronologyPoster(
       const photoWidth = Math.min(172, width - 12),
         photoHeight = photo ? photoWidth * 0.68 : 0;
       const height = date.height + name.height + 7 + (photo ? photoHeight + 13 : 0);
-      notes.push({ anchor, depth, height, date, name, photo, photoWidth, photoHeight });
+      const key = story.processId && keys.get(story.processId);
+      notes.push({ anchor, depth, height, date, name, photo, photoWidth, photoHeight, key });
       depth += height + 38;
       posterDimensions(depth);
     }
@@ -132,11 +138,19 @@ export async function chronologyPoster(
             ctx.beginPath();
             ctx.moveTo(anchor, base);
             const run = notes.length === 1 ? depth - 10 : 58;
-            ctx.bezierCurveTo(anchor, base + dir * run * 0.45, bend, base + dir * run * 0.55, bend, base + dir * run);
+            ctx.bezierCurveTo(
+              anchor,
+              base + dir * run * 0.45,
+              bend,
+              base + dir * run * 0.55,
+              bend,
+              base + dir * run,
+            );
             ctx.lineTo(bend, base + dir * (depth - 10));
             if (index) ctx.lineTo(centerX, base + dir * (depth - 10));
             ctx.stroke();
             rect(ctx, anchor - 5, base - 5, 10, 10, 5, wine);
+            if (n.key) processMark(ctx, n.key, centerX, base + dir * (depth - 19), teal, paper);
             const dateY = top + (photo && dir < 0 ? photoHeight + 13 : 0);
             date.draw(centerX, dateY, wine, 'center');
             name.draw(centerX, dateY + date.height + 7, ink, 'center');
@@ -165,6 +179,7 @@ export async function chronologyPoster(
     height,
     draw() {
       rect(ctx, 0, 0, W, height, 0, paper);
+      processes.draw(arrowTop - stripHeight - 4);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       bands.forEach((b, i) => {

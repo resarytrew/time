@@ -11,10 +11,11 @@ import { TimelineControls } from '../features/timeline-explorer/TimelineControls
 import { Timeline2D } from '../features/timeline-explorer/Timeline2D';
 import { Timeline3D } from '../features/timeline-explorer/Timeline3D';
 import { TimelineIndex } from '../features/timeline-explorer/TimelineIndex';
-import { TimelineQuiz } from '../features/timeline-explorer/TimelineQuiz';
 import { TimelineCompare } from '../features/timeline-explorer/TimelineCompare';
 import { TimelineTour } from '../features/timeline-explorer/TimelineTour';
 import type { TimelineCanvasProps } from '../features/timeline-explorer/types';
+
+const Classroom = React.lazy(() => import('../features/classroom/Classroom'));
 
 export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
   const filters = useTimelineFilters(canvas.timeline.stories, canvas.timeline.processes);
@@ -128,6 +129,19 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
           onCreateAt?.(centerYear, undefined, visibleSpan);
         })}
       <TimelineControls canvas={canvas} filters={filters} viewport={viewport} activities={activities} tools={tools} />
+      {activities.classroomOpen !== null && (
+        <React.Suspense fallback={<div role="status">Загрузка заданий…</div>}>
+          <Classroom
+            open={activities.classroomOpen}
+            onClose={() => activities.setClassroomOpen(false)}
+            title={timeline.title}
+            stories={filters.sortedAllStories}
+            immersive={fullscreen || expanded}
+            enterFullscreen={tools.toggleFullscreen}
+            exitFullscreen={tools.exitImmersiveMode}
+          />
+        </React.Suspense>
+      )}
       {wheel && (
         <CommandWheel
           items={commands}
@@ -194,7 +208,6 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
             />
           </div>
         )}
-        <TimelineQuiz canvas={canvas} activities={activities} tools={tools} />
         <TimelineCompare canvas={canvas} activities={activities} tools={tools} images={images} />
         <TimelineIndex canvas={canvas} filters={filters} activities={activities} tools={tools} />
         <TimelineTour filters={filters} activities={activities} tools={tools} />

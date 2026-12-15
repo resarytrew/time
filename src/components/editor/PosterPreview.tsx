@@ -165,7 +165,7 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
           )}
         </div>
         {style === 'magazine' && <MagazineEditor {...sources} edits={edits} onChange={setEdits} />}
-        {style === 'chronology' && (
+        {style === 'chronology' && timeline.stories.length > 0 && (
           <ChronologyEditor
             {...sources}
             images={chronology.eventImages}

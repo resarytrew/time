@@ -31,7 +31,7 @@ export function useCanvasTools(
   const { onOpenStoryModal: openStoryModal } = props;
   const { onDuplicate, timeline, onZoomChange, onEditStory, onCreateAt, onPanel, canEdit } = props;
   const { visibleSpan, setJumpId, jumpToAdjacentStory, fitRange } = viewport;
-  const { round, comparison, listOpen, tour, tourStory, goToTourStep, setQuiz, setCompare, setListOpen, setTour } =
+  const { comparison, listOpen, tour, tourStory, goToTourStep, setCompare, setListOpen, setTour } =
     activities;
   const canvasRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -57,7 +57,6 @@ export function useCanvasTools(
   const toggle = (id: typeof popup) => {
     setWheel(null);
     setListOpen(false);
-    setQuiz(null);
     if (comparison?.open) setCompare({ ...comparison, open: false });
     setPopup(popup === id ? null : id);
   };
@@ -84,11 +83,10 @@ export function useCanvasTools(
         if (e.code === 'KeyN') e.preventDefault();
         return;
       }
-      if (e.key === 'Escape' && (popup || listOpen || round || comparison?.open || tour || expanded)) {
+      if (e.key === 'Escape' && (popup || listOpen || comparison?.open || tour || expanded)) {
         e.preventDefault();
         setPopup(null);
         setListOpen(false);
-        setQuiz(null);
         setCompare(null);
         setTour(null);
         setExpanded(false);
@@ -202,7 +200,6 @@ export function useCanvasTools(
           setCompare({ timelineId: timeline.id, ids: [target.id], open: false });
           setListOpen(true);
           setTour(null);
-          setQuiz(null);
         },
       },
       {
@@ -245,6 +242,7 @@ export function useCanvasTools(
     editable,
     toggle,
     toggleFullscreen,
+    exitImmersiveMode,
     onOpenAbout,
     onOpenStoryModal,
     handleStageKeys,

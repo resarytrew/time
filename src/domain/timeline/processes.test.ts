@@ -6,7 +6,7 @@ import { sanitizeImportedTimeline } from '../../features/timeline-import-export/
 import { timeViewport } from '../time/TimeViewport';
 import { yearDate } from '../time/calendar';
 import { processGeometry, processCards } from '../../features/timeline-explorer/processGeometry';
-import { addTimelineStories, changeCategories, createStory } from './timelineOperations';
+import { addTimelineStories, changeCategories, createStory, updateTimelineStory } from './timelineOperations';
 import { containsStory, moveProcess, removeProcess, upsertProcess } from './processes';
 import { validateTimeline } from './timelineValidation';
 
@@ -48,6 +48,7 @@ test('moving a process changes every linked category, never its dates or unrelat
   ]);
   const before = structuredClone(draft);
   const moved = moveProcess(draft, war.id, category.id);
+  assert.deepEqual(upsertProcess(draft, { ...war, categoryId: category.id }), moved);
   assert.deepEqual(draft, before);
   assert.deepEqual(moved.processes[0], { ...war, categoryId: category.id });
   assert.equal(moved.processes[1], draft.processes[1]);
@@ -66,6 +67,28 @@ test('moving a process changes every linked category, never its dates or unrelat
   assert.equal(moveProcess(moved, 'missing', ''), moved);
   assert.equal(moveProcess(moved, war.id, '').stories[0].categoryId, '');
   assert.equal(moveProcess(timeline, war.id, '').processes[0].categoryId, '');
+});
+
+test('form category changes preserve other edits and permissions, including removal of a category', () => {
+  const edit = { ...war, title: 'Война', startDate: yearDate(1698), categoryId: '' };
+  const next = upsertProcess(full, edit, false);
+  assert.deepEqual(next.processes[0], edit);
+  assert.equal(next.stories[0].categoryId, '');
+  assert.equal(next.stories[1], full.stories[1]);
+  assert.equal(next.startYear, full.startYear);
+  assert.equal(upsertProcess(full, edit).startYear, 1698);
+  assert.equal(upsertProcess(full, { ...war, title: 'Новое название' }).stories, full.stories);
+  assert.equal(upsertProcess(full, { ...war, categoryId: 'missing' }), full);
+});
+
+test('linking and reparenting from forms inherit the category of the target process', () => {
+  const draft = upsertProcess(full, { ...other, categoryId: '' });
+  const linked = updateTimelineStory(draft, { ...standalone, processId: war.id });
+  assert.equal(linked.stories[1].categoryId, war.categoryId);
+  const switched = updateTimelineStory(linked, { ...linked.stories[1], processId: other.id });
+  assert.equal(switched.stories[1].categoryId, '');
+  assert.equal(switched.stories[1].sortKey, standalone.sortKey);
+  assert.equal(addTimelineStories(timeline, [{ ...standalone, processId: war.id }]).stories[0].categoryId, war.categoryId);
 });
 
 test('old projects, local storage and JSON roundtrip, missing and invalid references', () => {

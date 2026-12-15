@@ -135,6 +135,9 @@ export function ProcessesTab({
               </option>
             ))}
           </select>
+          {existing && currentCategory !== draft.categoryId && stories.some((s) => s.processId === draft.id) && (
+            <small>Все связанные события перейдут в выбранную категорию.</small>
+          )}
         </label>
         <label className="proc-field">
           Описание

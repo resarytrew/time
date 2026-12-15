@@ -1,0 +1,191 @@
+.worksheet-preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.worksheet-preview .lesson-switch {
+  width: auto;
+}
+.worksheet-scroll {
+  overflow: auto;
+  padding: 24px;
+  background: #1a2535;
+}
+@media screen and (max-width: 1190px) {
+  .worksheet-scroll .worksheet.landscape {
+    zoom: 0.83;
+  }
+}
+.worksheet-measure {
+  position: fixed;
+  left: -200vw;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.worksheet-print {
+  display: none;
+}
+.worksheet {
+  --line: #393939;
+  --paper-ink: #191919;
+  font:
+    11pt/1.26 Arial,
+    sans-serif;
+  background: white;
+  color: var(--paper-ink);
+  height: 296.5mm;
+  width: 210mm;
+  padding: 12mm;
+  margin: 0 auto 24px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.worksheet.landscape {
+  width: 297mm;
+  height: 209.5mm;
+}
+.worksheet.color {
+  --line: #b34333;
+  --paper-ink: #172a44;
+}
+.worksheet header {
+  border-bottom: 0.5mm solid var(--line);
+  padding-bottom: 3mm;
+}
+.worksheet header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 3mm;
+  justify-content: space-between;
+}
+.worksheet header b {
+  white-space: nowrap;
+  color: var(--line);
+}
+.worksheet h1 {
+  font-size: 17pt;
+  font-weight: bold;
+  line-height: 1.15;
+}
+.worksheet h2,
+.worksheet-name {
+  margin: 4mm 0 3mm;
+  font-size: 12pt;
+  font-weight: bold;
+  line-height: 1.3;
+}
+.worksheet-name span {
+  flex: 1;
+  border-bottom: 0.25mm solid;
+}
+.worksheet-name span:last-child {
+  flex: 0.25;
+}
+.worksheet-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 6mm;
+  break-inside: avoid;
+}
+.landscape .worksheet-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.worksheet-row article {
+  text-align: center;
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  align-content: start;
+}
+.worksheet-date {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  min-height: 8mm;
+  padding-inline: 3mm;
+}
+.worksheet-date b {
+  color: var(--line);
+  font-size: 12pt;
+}
+.worksheet-marker {
+  display: flex;
+  align-items: center;
+  color: var(--line);
+  margin-block: 2.5mm;
+}
+.worksheet-marker::before,
+.worksheet-marker::after {
+  content: '';
+  flex: 1;
+  border-top: 0.5mm solid;
+}
+.worksheet-marker b {
+  font-size: 9pt;
+  min-width: 6.5mm;
+  line-height: 6mm;
+  border: 0.4mm solid;
+  border-radius: 50%;
+}
+.worksheet-photo {
+  height: 24mm;
+}
+.worksheet-photo img {
+  width: 34mm;
+  height: 21mm;
+  margin: auto;
+  object-fit: cover;
+  border-radius: 1mm;
+}
+.worksheet:not(.color) img {
+  filter: grayscale(1);
+}
+.worksheet-title,
+.worksheet-lines {
+  grid-row: 4;
+  padding-inline: 3mm;
+}
+.worksheet-rule,
+.worksheet-lines span {
+  display: block;
+  border-bottom: 0.25mm solid #555;
+}
+.worksheet-rule {
+  width: 85%;
+}
+.worksheet-lines span {
+  height: 8mm;
+}
+.worksheet .solution {
+  color: var(--line);
+  font-weight: bold;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media print {
+  html:has(.worksheet-print),
+  body:has(.worksheet-print) {
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:has(.worksheet-print) > :not(.worksheet-print),
+  .classroom,
+  .classroom::backdrop {
+    display: none !important;
+  }
+  .worksheet-print {
+    display: block;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .worksheet-print .worksheet {
+    margin: 0;
+    break-inside: avoid;
+  }
+  .worksheet-print .worksheet + .worksheet {
+    break-before: page;
+  }
+}

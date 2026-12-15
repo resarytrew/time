@@ -1,8 +1,8 @@
-import type { DateFormatPreset, Story, TimelineData } from '../types/timeline';
+import type { DateFormatPreset, HistoricalProcess, Story, TimelineData } from '../types/timeline';
 import { dateToDecimalYear, yearLabel } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
 import { placeCards } from './boardLayout';
-import { formatTimelineDate } from './dateUtils';
+import { formatTimelineDate, processDates } from './dateUtils';
 import { getPrimaryImage } from './mediaUtils';
 import { demoPoster } from '../data/demoPoster';
 
@@ -47,24 +47,45 @@ function years(first: number, last: number) {
   return a === b ? yearLabel(a) : yearLabel(a) + '–' + yearLabel(b);
 }
 
-export function posterRange(stories: Story[]) {
-  if (!stories.length) throw Error('Сначала добавьте события.');
-  const first = Math.min(...stories.map((s) => s.sortKey));
-  const last = Math.max(...stories.map((s) => (s.endDate ? dateToDecimalYear(s.endDate) : s.sortKey)));
-  const span = Math.max(1, (last - first) * 1.08);
-  const start = (first + last - span) / 2;
+export function posterBounds(stories: Story[], processes: HistoricalProcess[]) {
+  if (!stories.length && !processes.length) throw Error('Сначала добавьте события или исторические процессы.');
+  const first = Math.min(
+    ...stories.map((s) => s.sortKey),
+    ...processes.map((p) => dateToDecimalYear(p.startDate)),
+  );
+  const last = Math.max(
+    ...stories.map((s) => (s.endDate ? dateToDecimalYear(s.endDate) : s.sortKey)),
+    ...processes.map((p) => dateToDecimalYear(p.endDate)),
+  );
+  // Include all of the last month/year in the geometry, but never label it as the following year.
+  const until = Math.max(last, ...processes.map((p) => processEnd(p.endDate)));
+  return { first, last, until };
+}
+
+export function posterRange(stories: Story[], processes: HistoricalProcess[] = []) {
+  const { first, last, until } = posterBounds(stories, processes);
+  const span = Math.max(1, (until - first) * 1.08);
+  const start = (first + until - span) / 2;
   return { start, span, label: years(first, last) };
 }
 
 export function posterLanes(timeline: TimelineData) {
-  const { start, span } = posterRange(timeline.stories);
-  const members = new Map(timeline.categories.map((c) => [c.id, [] as Story[]]));
-  const other: Story[] = [];
-  for (const story of timeline.stories) (members.get(story.categoryId) ?? other).push(story);
-  const groups = timeline.categories.map((c) => ({ ...c, stories: members.get(c.id)! }));
-  if (other.length) groups.push({ id: '', title: 'Без категории', color: '#adc1de', stories: other });
+  const { start, span } = posterRange(timeline.stories, timeline.processes);
+  const groups = [...timeline.categories, { id: '', title: 'Без категории', color: '#adc1de' }].map((c) => ({
+    ...c,
+    stories: [] as Story[],
+    processes: [] as HistoricalProcess[],
+  }));
+  const lanes = new Map(groups.map((c) => [c.id, c]));
+  const laneFor = (id: string) => lanes.get(id) ?? groups[groups.length - 1];
+  const parents = new Map(timeline.processes.map((p) => [p.id, p]));
+  for (const p of timeline.processes) laneFor(p.categoryId).processes.push(p);
+  for (const story of timeline.stories) {
+    const parent = story.processId ? parents.get(story.processId) : undefined;
+    laneFor(parent?.categoryId ?? story.categoryId).stories.push(story);
+  }
   return groups
-    .filter((c) => c.stories.length)
+    .filter((c) => c.stories.length || c.processes.length)
     .map(({ stories, ...category }) => {
       stories.sort((a, b) => a.sortKey - b.sortKey);
       const rows = [];
@@ -79,7 +100,8 @@ export function posterLanes(timeline: TimelineData) {
           count > 1 &&
           cards.some(
             ({ left, anchor }, j) =>
-              Math.abs(left + width / 2 - anchor) > width * 1.1 || (j > 0 && anchor - cards[j - 1].anchor < 18),
+              Math.abs(left + width / 2 - anchor) > width * 1.1 ||
+              (j > 0 && anchor - cards[j - 1].anchor < (category.processes.length ? 39 : 18)),
           )
         ) {
           count--;
@@ -94,26 +116,57 @@ export function posterLanes(timeline: TimelineData) {
 
 export function posterChapters(timeline: TimelineData) {
   const stories = [...timeline.stories].sort((a, b) => a.sortKey - b.sortKey);
-  const count = Math.min(4, stories.length);
+  // A process and all its children form one indivisible section. Empty
+  // processes are sections too, so no artificial events are needed.
+  const sections: {
+    process?: HistoricalProcess;
+    stories: Story[];
+    start: number;
+    end: number;
+    categoryId: string;
+  }[] = timeline.processes.map((process) => ({
+    process,
+    stories: [],
+    start: dateToDecimalYear(process.startDate),
+    end: dateToDecimalYear(process.endDate),
+    categoryId: process.categoryId,
+  }));
+  const members = new Map(sections.map((s) => [s.process!.id, s.stories]));
+  for (const story of stories) {
+    const children = story.processId ? members.get(story.processId) : undefined;
+    if (children) children.push(story);
+    else
+      sections.push({ stories: [story], start: story.sortKey, end: story.sortKey, categoryId: story.categoryId });
+  }
+  sections.sort((a, b) => a.start - b.start);
+  const count = Math.min(4, sections.length);
   const chapters = Array.from({ length: count }, (_, i) => {
-    const group = stories.slice(
-      Math.floor((i * stories.length) / count),
-      Math.floor(((i + 1) * stories.length) / count),
+    const parts = sections.slice(
+      Math.floor((i * sections.length) / count),
+      Math.floor(((i + 1) * sections.length) / count),
     );
-    const first = group[0];
-    const last = group[group.length - 1];
+    const group = parts.flatMap((s) => s.stories);
+    const first = parts[0];
+    const last = Math.max(...parts.map((p) => p.end));
+    const single = parts.length === 1 ? first.process : undefined;
     const period = timeline.periods.find(
-      (p) => dateToDecimalYear(p.startDate) <= first.sortKey && processEnd(p.endDate) > last.sortKey,
+      (p) => dateToDecimalYear(p.startDate) <= first.start && processEnd(p.endDate) > last,
     );
-    const category = group.every((s) => s.categoryId === first.categoryId)
+    const category = parts.every((s) => s.categoryId === first.categoryId)
       ? timeline.categories.find((c) => c.id === first.categoryId)
       : undefined;
     const ids = group.map((s) => s.id).join(',');
     const preset = timeline.isDemo ? demoPoster.sections.find((s) => s.ids === ids) : undefined;
-    const title = preset?.title || period?.title || category?.title;
+    const title = single?.title || preset?.title || period?.title || category?.title;
     const photos = group.map((s) => getPrimaryImage(s.media)?.url).filter((url): url is string => !!url);
     if (preset?.lastPhoto) photos.reverse();
-    return { title, range: years(first.sortKey, last.sortKey), stories: group, photos };
+    return {
+      title,
+      range: single ? processDates(single) : years(first.start, last),
+      stories: group,
+      photos,
+      sections: parts,
+    };
   });
   return chapters.map((chapter, i) => ({
     ...chapter,
@@ -153,7 +206,8 @@ export function magazineLayout(timeline: TimelineData, edits: MagazineEdits = {}
 }
 
 export function posterDimensions(height: number) {
-  if (height > 15500) throw Error('Слишком много событий для одного PNG. Выберите печать в PDF.');
+  if (height > 15500)
+    throw Error('Слишком большой плакат для одного PNG. Список событий можно распечатать в PDF.');
   const scale = Math.min(3840 / posterWidth, 15500 / height, Math.sqrt(28000000 / (height * posterWidth)));
   return { width: Math.floor(posterWidth * scale), height: Math.floor(height * scale) };
 }

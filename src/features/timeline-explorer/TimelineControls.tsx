@@ -55,7 +55,7 @@ export function TimelineControls({
     setHiddenCategoryIds,
   } = filters;
   const { fitRange, zoom, zoomLabel } = viewport;
-  const { listOpen, goToTourStep, startQuiz, setListOpen, setTour } = activities;
+  const { listOpen, goToTourStep, setClassroomOpen, setListOpen, setTour } = activities;
   const {
     fullscreen,
     expanded,
@@ -240,17 +240,14 @@ export function TimelineControls({
                     Автопоказ
                   </button>
                 )}
-                {new Set(sortedAllStories.map((s) => s.sortKey)).size >= 3 && (
-                  <button
-                    onClick={() => {
-                      startQuiz();
-                      setPopup(null);
-                    }}
-                  >
-                    <GraduationCap />
-                    Хроноквиз
-                  </button>
-                )}
+                <button onClick={() => {
+                  setTour(null);
+                  setClassroomOpen(true);
+                  setPopup(null);
+                }}>
+                  <GraduationCap />
+                  Задания
+                </button>
                 {timeline.look.backgroundImage && (
                   <button
                     onClick={() => {

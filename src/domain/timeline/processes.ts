@@ -66,24 +66,23 @@ export function includeProcessBounds(t: TimelineData): TimelineData {
 }
 
 export function upsertProcess(t: TimelineData, process: HistoricalProcess, expandBounds = true): TimelineData {
-  const processes = t.processes.some((p) => p.id === process.id)
+  const previous = t.processes.find((p) => p.id === process.id);
+  const moved = previous && previous.categoryId !== process.categoryId;
+  if (moved && process.categoryId && !t.categories.some((c) => c.id === process.categoryId)) return t;
+  const processes = previous
     ? t.processes.map((p) => (p.id === process.id ? process : p))
     : [...t.processes, process];
-  const next = { ...t, processes };
+  // Form edits and drag-and-drop move the whole process in a single undo step.
+  const members = moved ? t.stories.filter((s) => s.processId === process.id).map((s) => s.id) : [];
+  const next = { ...bulkStories(t, members, process.categoryId), processes };
   return expandBounds ? includeProcessBounds(next) : next;
 }
 
 // A lane change is one history entry. Work from the draft, never the filtered viewport.
 export function moveProcess(t: TimelineData, id: string, categoryId: string): TimelineData {
   const process = t.processes.find((p) => p.id === id);
-  if (!process || process.categoryId === categoryId || (categoryId && !t.categories.some((c) => c.id === categoryId)))
-    return t;
-
-  const members = t.stories.filter((s) => s.processId === id).map((s) => s.id);
-  return {
-    ...bulkStories(t, members, categoryId),
-    processes: t.processes.map((p) => (p.id === id ? { ...p, categoryId } : p)),
-  };
+  if (!process || process.categoryId === categoryId) return t;
+  return upsertProcess(t, { ...process, categoryId }, false);
 }
 
 export function removeProcess(t: TimelineData, id: string): TimelineData {

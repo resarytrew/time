@@ -1,13 +1,10 @@
-import { buildTimelineQuiz } from '../../utils/timelineQuiz';
 import { useEffect, useState } from 'react';
 import type { Story } from '../../types/timeline';
 import type { TimelineCanvasProps } from './types';
 
 export function useActivities({ timeline, onCenterYearChange }: TimelineCanvasProps, sortedAllStories: Story[]) {
-  const [quiz, setQuiz] = useState<{ timelineId: string; ids: string[]; picks: string[] } | null>(null);
-  const round = quiz?.timelineId === timeline.id ? quiz : null;
-  const quizStories = (round?.ids ?? []).flatMap((id) => timeline.stories.find((story) => story.id === id) ?? []);
-  const quizFinished = Boolean(round && quizStories.length >= 3 && round.picks.length === quizStories.length);
+  // Load the classroom on first use and retain its settings until the timeline changes.
+  const [classroomOpen, setClassroomOpen] = useState<boolean | null>(null);
   const [compare, setCompare] = useState<{ timelineId: string; ids: string[]; open: boolean } | null>(null);
   const comparison = compare?.timelineId === timeline.id ? compare : null;
   const comparedStories = (comparison?.ids ?? []).flatMap(
@@ -39,16 +36,9 @@ export function useActivities({ timeline, onCenterYearChange }: TimelineCanvasPr
     return () => window.clearTimeout(timeout);
   }, [tourIndex, tourStory, tourPlaying, sortedAllStories, timeline.id, onCenterYearChange]);
 
-  const startQuiz = () => {
-    const options = buildTimelineQuiz(sortedAllStories);
-    if (!options.length) return;
-    setQuiz({ timelineId: timeline.id, ids: options.map((story) => story.id), picks: [] });
-    setTour(null);
-  };
   return {
-    round,
-    quizStories,
-    quizFinished,
+    classroomOpen,
+    setClassroomOpen,
     comparison,
     comparedStories,
     listOpen,
@@ -57,8 +47,6 @@ export function useActivities({ timeline, onCenterYearChange }: TimelineCanvasPr
     tourStory,
     tourPlaying,
     goToTourStep,
-    startQuiz,
-    setQuiz,
     setCompare,
     setListOpen,
     setTour,

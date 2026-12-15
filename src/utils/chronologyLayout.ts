@@ -2,7 +2,8 @@ import type { Story, TimelineData } from '../types/timeline';
 import { dateToDecimalYear, yearLabel } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
 import { placeCards } from './boardLayout';
-import { posterWidth } from './posterLayout';
+import { posterBounds, posterWidth } from './posterLayout';
+import { processBars } from './posterProcesses';
 
 export const inset = 110;
 const axisWidth = posterWidth - inset * 2;
@@ -17,7 +18,7 @@ export function chronologyYears(start: number, end: number) {
 
 export function chronologyLayout(timeline: TimelineData) {
   const stories = [...timeline.stories].sort((a, b) => a.sortKey - b.sortKey);
-  if (!stories.length) throw Error('Сначала добавьте события.');
+  const bounds = posterBounds(stories, timeline.processes);
   const periods = timeline.periods
     .map((p) => ({
       title: p.title,
@@ -26,12 +27,9 @@ export function chronologyLayout(timeline: TimelineData) {
       until: processEnd(p.endDate),
     }))
     .sort((a, b) => a.start - b.start);
-  const start = Math.floor(Math.min(stories[0].sortKey, ...periods.map((p) => p.start)));
-  const last = Math.max(
-    ...stories.map((s) => (s.endDate ? dateToDecimalYear(s.endDate) : s.sortKey)),
-    ...periods.map((p) => p.end),
-  );
-  const span = Math.max(1, last - start);
+  const start = Math.floor(Math.min(bounds.first, ...periods.map((p) => p.start)));
+  const last = Math.max(bounds.last, ...periods.map((p) => p.end));
+  const span = Math.max(1, Math.max(last, bounds.until) - start);
   const x = (time: number) => inset + ((time - start) / span) * axisWidth;
 
   // For a sparse side, project the labels onto a row with a fixed separation.
@@ -79,6 +77,7 @@ export function chronologyLayout(timeline: TimelineData) {
     last,
     x,
     bands,
+    processes: processBars(timeline.processes, x, inset, posterWidth - inset),
     upper: side(stories.filter((_, i) => i % 2 === 0)),
     lower: side(stories.filter((_, i) => i % 2 === 1)),
   };

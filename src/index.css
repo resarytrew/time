@@ -115,10 +115,3 @@
 .timeline-compare img{width:100%;height:clamp(70px,19vh,170px);object-fit:cover}
 .timeline-compare-content{display:grid;justify-items:start;gap:6px;padding:9px;overflow-wrap:anywhere;font-size:12px}
 .timeline-compare-content h3{font-size:14px}
-.timeline-quiz{max-width:530px}
-.timeline-quiz-body{display:grid;gap:8px;padding:13px;font-size:13px}
-.timeline-quiz-body>.studio-tool{justify-self:start}
-.timeline-quiz-body button:disabled{opacity:.55;cursor:default}
-.timeline-quiz-option{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #48515a;border-radius:8px;text-align:left;background:#242c34;cursor:pointer}
-.timeline-quiz-option:hover:not(:disabled){background:#343f48}
-.timeline-quiz-option>span:first-child{min-width:23px;border-radius:5px;background:#38424d;padding:2px 4px;text-align:center}
