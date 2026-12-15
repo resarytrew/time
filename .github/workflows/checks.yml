@@ -25,3 +25,11 @@ jobs:
       - run: npm test
       - run: npm run test:rules
       - run: npm run build
+      - name: Verify GitHub Pages bundle
+        env:
+          GITHUB_PAGES: 'true'
+        run: |
+          npm run build
+          grep -q '/time/assets/' dist/index.html
+          test -f dist/space/mir.webp
+          test -f dist/src/assets/images/story_sputnik_1957_1797132489854.jpg
