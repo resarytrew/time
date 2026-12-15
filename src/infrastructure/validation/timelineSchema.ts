@@ -2,6 +2,7 @@ import { processLinkIssue } from '../../domain/timeline/processes';
 import { z } from 'zod';
 import { validDate, dateToDecimalYear, fromHistoricalYear } from '../../domain/time/calendar';
 import type { TimelineData } from '../../types/timeline';
+import { withAppAssetUrls } from '../../utils/assetPaths';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -146,5 +147,5 @@ export function decodeTimeline(input: unknown): TimelineData {
   };
   const issue = processLinkIssue(timeline);
   if (issue) throw new Error(issue.message);
-  return timeline;
+  return withAppAssetUrls(timeline);
 }
