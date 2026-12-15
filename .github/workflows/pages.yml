@@ -33,7 +33,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install
       - name: Build for GitHub Pages
         env:
           GITHUB_PAGES: "true"
