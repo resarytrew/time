@@ -13,6 +13,7 @@ import {
   UserRound,
   LogOut,
   LogIn,
+  Menu,
 } from 'lucide-react';
 import { isLocalOnlyTimeline } from '../features/timeline-sharing/access';
 import type { HeaderModel } from './workspaceTypes';
@@ -94,66 +95,107 @@ export function StudioHeader({ workspace, create }: { workspace: HeaderModel; cr
           </div>
         )}
       </section>
+
       <div className="project-switch">
+        {!isEmbedMode ? (
+          <button
+            className="project-trigger"
+            type="button"
+            aria-label={`Открыть список лент. Сейчас: ${draftTimeline.title}`}
+            title="Мои ленты"
+            onClick={() => setTimelinesModalMode('timelines')}
+          >
+            <span title={draftTimeline.title}>{draftTimeline.title}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="project-trigger project-title" title={draftTimeline.title}>
+            <span>{draftTimeline.title}</span>
+          </span>
+        )}
+      </div>
+      <div className="account-menu-wrap">
         <button
-          className="project-trigger"
-          aria-label="Меню проекта"
+          type="button"
+          className="account-trigger"
+          aria-label={isEmbedMode ? 'Меню ленты' : user ? 'Меню аккаунта и ленты' : 'Меню — войти или зарегистрироваться'}
           aria-expanded={projectMenuOpen}
+          aria-controls={projectMenuOpen ? 'account-menu-content' : undefined}
+          title={user?.displayName || user?.email || 'Меню'}
           onClick={() => setProjectMenuOpen(!projectMenuOpen)}
         >
-          <span title={draftTimeline.title}>{draftTimeline.title}</span>
-          <ChevronDown size={16} />
+          {isEmbedMode ? (
+            <Menu aria-hidden="true" />
+          ) : user ? (
+            <span className="account-avatar" aria-hidden="true">
+              {user.displayName?.trim().charAt(0).toUpperCase() || user.email?.charAt(0).toUpperCase() || 'U'}
+              {user.photoURL && (
+                <img
+                  src={user.photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    event.currentTarget.hidden = true;
+                  }}
+                />
+              )}
+            </span>
+          ) : (
+            <UserRound aria-hidden="true" />
+          )}
         </button>
         {projectMenuOpen && (
           <div
-            className="pop-menu project-menu"
+            className="pop-menu account-menu"
+            id="account-menu-content"
             role="group"
-            aria-label="Меню проекта"
+            aria-label={isEmbedMode ? 'Меню ленты' : 'Меню аккаунта и ленты'}
             onClick={() => setProjectMenuOpen(false)}
           >
             {!isEmbedMode && (
-              <button onClick={() => setTimelinesModalMode('timelines')}>
-                <FolderOpen />
-                Мои ленты
+              <div className="account-menu-identity">
+                <strong>{user?.displayName || user?.email || 'Гостевой режим'}</strong>
+                <span>{user ? user.email : 'Войдите, чтобы сохранять ленты в облаке'}</span>
+              </div>
+            )}
+            <div className="account-menu-section">Лента</div>
+            {!isEmbedMode && (
+              <button type="button" onClick={() => setTimelinesModalMode('timelines')}>
+                <FolderOpen />Мои ленты
               </button>
             )}
             {editing && isOwner && (
-              <button onClick={() => openPanel('details')}>
-                <FileText />
-                Название и даты
+              <button type="button" onClick={() => openPanel('details')}>
+                <FileText />Название и даты
               </button>
             )}
             {editing && isOwner && (
-              <button onClick={() => openPanel('settings')}>
-                <Settings />
-                Настройки ленты
+              <button type="button" onClick={() => openPanel('settings')}>
+                <Settings />Настройки ленты
               </button>
             )}
             {editing && isDirty && (
-              <button onClick={handleUndo}>
-                <Undo2 />
-                Сбросить все правки
+              <button type="button" onClick={handleUndo}>
+                <Undo2 />Сбросить все правки
               </button>
             )}
-            <hr />
-            <button onClick={() => setShowAbout(true)}>
+            <button type="button" onClick={() => setShowAbout(true)}>
               <Info />О ленте
             </button>
-            <button onClick={() => setShowHelp(true)}>
-              <CircleHelp />
-              Справка
+            <button type="button" onClick={() => setShowHelp(true)}>
+              <CircleHelp />Справка
             </button>
             {!isEmbedMode && (
               <>
                 <hr />
-                <button onClick={() => (user ? setTimelinesModalMode('account') : void handleSignIn())}>
+                <div className="account-menu-section">Аккаунт</div>
+                <button type="button" onClick={() => (user ? setTimelinesModalMode('account') : void handleSignIn())}>
                   {user ? <UserRound /> : <LogIn />}
-                  {user ? 'Мой аккаунт' : 'Войти'}
+                  {user ? 'Мой аккаунт' : 'Войти / Регистрация'}
                 </button>
                 {user && (
-                  <button onClick={() => runWithUnsavedGuard(handleSignOut)}>
-                    <LogOut />
-                    Выйти
+                  <button type="button" onClick={() => runWithUnsavedGuard(handleSignOut)}>
+                    <LogOut />Выйти
                   </button>
                 )}
               </>
