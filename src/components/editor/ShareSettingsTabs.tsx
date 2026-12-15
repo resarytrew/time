@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  Image as ImageIcon,
   KeyRound,
   Link2,
   Printer,
@@ -21,6 +22,7 @@ import type {
   TimelineSettings,
 } from '../../types/timeline';
 import { exportTimelineToCsv } from '../../utils/timelineMath';
+import { PosterPreview } from './PosterPreview';
 
 interface ShareTabProps {
   timeline: TimelineData;
@@ -54,7 +56,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [codeDraft, setCodeDraft] = useState(groupCode || 'KLASS2026');
   const [savingCode, setSavingCode] = useState(false);
-  const [rendering, setRendering] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [importError, setImportError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -156,20 +158,12 @@ export const ShareTab: React.FC<ShareTabProps> = ({
       {/* Print, Export & Import */}
       <div className="space-y-2 border-t border-neutral-200 pt-4">
         <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 font-semibold text-white disabled:opacity-45"
-          disabled={rendering || !timeline.stories.length} onClick={async () => {
-            setRendering(true);
-            setImportError('');
-            try {
-              const {exportPoster} = await import('../../utils/exportPoster');
-              const skipped = await exportPoster(timeline);
-              if (skipped) setImportError('PNG готов. Не удалось загрузить изображений по внешним ссылкам — ' + skipped + '.');
-            } catch (error) {
-              setImportError(error instanceof Error ? error.message : 'Не удалось сохранить PNG.');
-            } finally { setRendering(false); }
-          }}>
-          <Download size={17}/>{rendering ? 'Создаём изображение…' : 'Скачать ленту в PNG'}
+          type="button" aria-haspopup="dialog" disabled={!timeline.stories.length}
+          onClick={() => setPreviewOpen(true)}>
+          <ImageIcon size={17}/>Предпросмотр и экспорт PNG
         </button>
-        <p className="text-xs text-neutral-400">Все события по категориям, включая скрытые. Для переноса проекта со всеми настройками выберите JSON.</p>
+        {previewOpen && <PosterPreview timeline={timeline} onClose={() => setPreviewOpen(false)} />}
+        <p className="text-xs text-neutral-400">В PNG попадут все события, включая скрытые. Для переноса проекта со всеми настройками выберите JSON.</p>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
