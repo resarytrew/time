@@ -23,7 +23,7 @@ the Vite `dist/` directory.
 For testing the Pages build locally:
 
 ```bash
-bun install --frozen-lockfile
+bun install
 GITHUB_PAGES=true npm run build
 npm run preview
 ```
