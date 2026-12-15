@@ -1,5 +1,6 @@
 import type { Story, TimelineData } from '../types/timeline';
 import { dateToDecimalYear } from '../utils/dateUtils';
+import { assetUrl, withAppAssetUrls } from '../utils/assetPaths';
 
 export interface GalleryPreset {
   id: string;
@@ -38,7 +39,7 @@ export const BUILT_IN_GALLERY: GalleryPreset[] = [
     title: 'Международная космическая станция',
     url: '/src/assets/images/story_iss_orbit_1797132492587.jpg',
   },
-];
+].map((image) => ({ ...image, url: assetUrl(image.url) }));
 
 export const THEME_PRESETS = [
   { id: 'graphite', name: 'Графит и коралл', backgroundColor: '#12181f', primaryColor: '#ea6255' },
@@ -134,7 +135,7 @@ function mission(id: string, category: string, year: number, month: number, day:
 
 export function createDemoTimeline(): TimelineData {
   const tlId = 'demo_space_history';
-  return {
+  return withAppAssetUrls({
     id: tlId,
     ownerId: 'demo',
     ownerName: 'Редакция Ленты',
@@ -392,7 +393,7 @@ export function createDemoTimeline(): TimelineData {
         ],
       },
     ],
-  };
+  });
 }
 
 export function createBlankTimeline(ownerId: string, ownerName: string, title = 'Новая временная шкала'): TimelineData {

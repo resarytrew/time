@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import type { Story, TimelineData } from '../../types/timeline';
 import { normalizeStoryGroup } from '../../utils/storyGroups';
+import { toPortableAssetUrl } from '../../utils/assetPaths';
 import { decodeTimeline } from '../validation/timelineSchema';
 import { RevisionConflict, type TimelineSnapshot, type Actor } from '../../application/timeline/projects';
 
@@ -45,7 +46,7 @@ function sanitizeStoryPayload(story: Story, timelineId: string, authorId: string
     media: (story.media || []).slice(0, 12).map((m) => ({
       id: m.id,
       type: m.type,
-      url: clampStr(m.url, 1000),
+      url: toPortableAssetUrl(clampStr(m.url, 1000)),
       caption: clampStr(m.caption, 300),
       credit: clampStr(m.credit, 160),
       index: Number.isFinite(m.index) ? m.index : 1,
@@ -62,13 +63,13 @@ function sanitizeTimelineDoc(tl: TimelineData, ownerId: string, ownerName: strin
     title: clampStr(tl.title, 160) || 'Временная шкала',
     intro: clampStr(tl.intro, 1000),
     about: clampStr(tl.about, 5000),
-    introImage: clampStr(tl.introImage, 1000),
+    introImage: toPortableAssetUrl(clampStr(tl.introImage, 1000)),
     opensAt: tl.opensAt,
     startYear: Number.isFinite(tl.startYear) ? tl.startYear : 1950,
     endYear: Number.isFinite(tl.endYear) ? tl.endYear : 2030,
     privacy: tl.privacy,
     groupEditEnabled: Boolean(tl.groupEditEnabled),
-    look: tl.look,
+    look: { ...tl.look, backgroundImage: toPortableAssetUrl(tl.look.backgroundImage) },
     settings: tl.settings,
     categories: (tl.categories || []).slice(0, 20),
     periods: (tl.periods || []).slice(0, 30),

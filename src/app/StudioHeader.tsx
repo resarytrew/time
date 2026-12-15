@@ -13,6 +13,7 @@ import {
   Menu,
 } from 'lucide-react';
 import { isLocalOnlyTimeline } from '../features/timeline-sharing/access';
+import { assetUrl } from '../utils/assetPaths';
 import type { HeaderModel } from './workspaceTypes';
 
 export function StudioHeader({ workspace, create }: { workspace: HeaderModel; create: () => void }) {
@@ -34,7 +35,7 @@ export function StudioHeader({ workspace, create }: { workspace: HeaderModel; cr
         </svg>
         <div className="studio-top">
           <div className="brand">
-            <img src="/lenta.svg" alt="" />
+            <img src={assetUrl("/lenta.svg")} alt="" />
             <b>Лента</b>
           </div>
           {editing && (

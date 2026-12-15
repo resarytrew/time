@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Build under /time/ on GitHub Pages; keep the root layout for Tuqo and local development.
+    base: process.env.GITHUB_PAGES === 'true' ? '/time/' : '/',
     plugins: [
       react(),
       tailwindcss(),
