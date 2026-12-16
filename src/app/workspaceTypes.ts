@@ -7,6 +7,7 @@ interface DraftModel extends DraftState {
   draftTimeline: TimelineData;
   hasPendingEdits(): boolean;
   snapshot(): DraftState;
+  receive(t:TimelineData, version:number):void;
   activateDraft(t: TimelineData, revision: number | null): void;
   acceptSave(sent: DraftState, t: TimelineData, revision: number | null): boolean;
   setDraftTimeline(value: TimelineData | ((current: TimelineData) => TimelineData)): void;

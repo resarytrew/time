@@ -5,7 +5,9 @@
       "rules": "firestore.rules"
     }
   ],
+  "database": {"rules": "database.rules.json"},
   "emulators": {
+    "database": {"port": 9019},
     "firestore": {
       "port": 8089
     },

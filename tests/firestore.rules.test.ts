@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   writeBatch,
+  getDocs,collection,
   doc,
   updateDoc,
   getDoc,
@@ -15,6 +16,8 @@ import {
 import { loadTimeline, commitTimeline, watchEditorRole } from '../src/infrastructure/firebase/timelineRepository';
 import { createBlankTimeline, createDemoTimeline } from '../src/data/demoTimeline';
 import { moveProcess, removeProcess } from '../src/domain/timeline/processes';
+import { watchTimeline } from '../src/infrastructure/firebase/liveTimeline';
+import { emptyLesson } from '../src/features/timeline-sharing/lesson';
 import { RevisionConflict } from '../src/application/timeline/projects';
 
 let env: RulesTestEnvironment;
@@ -337,5 +340,226 @@ test('live membership tracks join, group switch and removal for a public project
     await assertFails(commitTimeline(member, t, t.stories, actor('member'), true, 3));
   } finally {
     stop();
+  }
+});
+
+async function joinClass(timelineId: string, uid: string) {
+  const pupil = db(uid);
+  await setDoc(doc(pupil, 'timelines', timelineId, 'editors', uid), {
+    uid,
+    displayName: uid,
+    role: 'editor',
+    joinedWithCode: 'access',
+    joinedAt: serverTimestamp(),
+  });
+  return pupil;
+}
+test(
+  '30 simultaneous editors and their teacher observe all independent cards and shared history',
+  { timeout: 60000 },
+  async () => {
+    const owner = db('owner'),
+      t = sample(1);
+    const initial = await commitTimeline(owner, t, [], actor('owner'), false, null);
+    const base = initial.timeline;
+    const root = doc(owner, 'timelines', t.id);
+    await setDoc(doc(root, 'config/groupEdit'), { code: 'access', updatedAt: serverTimestamp() });
+    const clients = await Promise.all(Array.from({ length: 30 }, (_, i) => joinClass(t.id, 'student' + i)));
+    const stops: (() => void)[] = [];
+    const sessions = [owner, ...clients].map((client) => {
+      let start!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      const observed = new Promise<void>((resolve, reject) => {
+        stops.push(
+          watchTimeline(
+            client,
+            t.id,
+            (s) => {
+              start();
+              if (new Set(s.timeline.stories.map((card) => card.authorId)).size === 31 && s.revision === 31)
+                resolve();
+            },
+            reject,
+            () => {},
+          ),
+        );
+      });
+      return { ready, observed };
+    });
+    try {
+      await Promise.all(sessions.map((s) => s.ready));
+      await Promise.all(
+        clients.map((client, i) => {
+          const uid = 'student' + i;
+          const story = { ...base.stories[0], id: 'card' + i, title: uid, authorId: uid };
+          return commitTimeline(
+            client,
+            { ...base, stories: [...base.stories, story] },
+            base.stories,
+            actor(uid),
+            true,
+            1,
+            [],
+            base,
+          );
+        }),
+      );
+      await Promise.all(sessions.map((s) => s.observed));
+      const final = await loadTimeline(owner, t.id);
+      assert.equal(final?.revision, 31);
+      assert.equal(new Set(final?.timeline.stories.map((s) => s.authorId)).size, 31);
+      assert.equal((await getDocs(collection(root, 'history'))).size, 30);
+      assert.equal((await getDoc(doc(root, 'stories/card0'))).data()?.version, 1);
+    } finally {
+      for (const stop of stops) stop();
+    }
+  },
+);
+
+test('classroom restrictions, presence, comments, moderation and revocation are enforced', async () => {
+  const owner = db('owner'),
+    t = sample(1);
+  t.privacy = 'public';
+  const base = (await commitTimeline(owner, t, [], actor('owner'), false, null)).timeline;
+  const root = doc(owner, 'timelines', t.id);
+  await setDoc(doc(root, 'config/groupEdit'), { code: 'access', updatedAt: serverTimestamp() });
+  const member = await joinClass(t.id, 'pupil');
+  const path = doc(member, 'timelines', t.id);
+  const by = { uid: 'pupil', name: 'Pupil', at: serverTimestamp() };
+  const lesson = {
+    ...emptyLesson,
+    active: true,
+    groups: { one: { name: 'A', from: 1900, to: 2000, category: '' } },
+    assignments: { pupil: 'one' },
+  };
+  const room = doc(root, 'lesson/current');
+  await assertFails(setDoc(doc(path, 'lesson/current'), lesson));
+  await setDoc(room, lesson);
+  const entry = { ...by, storyId: 'e_0', text: 'Question' };
+  const comment = doc(path, 'comments/question');
+  await setDoc(comment, entry);
+  await assertFails(setDoc(doc(path, 'comments/fake'), { ...entry, uid: 'owner' }));
+  await assertFails(getDoc(doc(db('unknown'), 'timelines', t.id, 'comments/question')));
+  const presence = doc(path, 'presence/session');
+  await setDoc(presence, {
+    ...by,
+    storyId: 'e_0',
+    year: 1957,
+    lane: '',
+    cursor: true,
+    field: 'intro',
+    zoom: 5,
+    center: 1960,
+  });
+  const story = { ...base.stories[0], id: 'new', authorId: 'pupil' };
+  const add = (year: number) =>
+    commitTimeline(
+      member,
+      { ...base, stories: [...base.stories, { ...story, startDate: { year, era: 'AD' }, endDate: null }] },
+      base.stories,
+      actor('pupil'),
+      true,
+      1,
+      [],
+      base,
+    );
+  await assertFails(add(2100));
+  await updateDoc(room, { locked: true });
+  await assertFails(add(1957));
+  await updateDoc(room, { locked: false, review: true });
+  await assertFails(add(1957));
+  await setDoc(doc(path, 'proposals/new'), { ...by, story });
+  await assertFails(deleteDoc(doc(path, 'proposals/new')));
+  await deleteDoc(doc(root, 'proposals/new'));
+  await updateDoc(room, { review: false });
+  await add(1957);
+  const version = await loadTimeline(member, t.id);
+  const updated = version!.timeline;
+  const edit = {
+    ...updated,
+    stories: updated.stories.map((s) => (s.id === 'new' ? { ...s, body: 'Описание' } : s)),
+  };
+  await commitTimeline(member, edit, updated.stories, actor('pupil'), true, 2, [], updated);
+  const saved = await getDoc(doc(root, 'stories/new'));
+  assert.equal(saved.data()?.version, 2);
+  assert.equal(saved.data()?.body, 'Описание');
+  assert.ok(saved.data()?.textState);
+  await assert.rejects(
+    commitTimeline(member, edit, updated.stories, actor('pupil'), true, 2, [], updated),
+    RevisionConflict,
+  );
+  await deleteDoc(doc(root, 'editors/pupil'));
+  await assertFails(getDoc(presence));
+  await assertFails(getDoc(comment));
+  await assertFails(getDocs(collection(path, 'history')));
+});
+
+test('WebSocket joins two Yjs replicas and disconnects a revoked editor', { timeout: 20000 }, async () => {
+  const { createServer } = await import('../server/collaboration');
+  const { initializeApp, deleteApp } = await import('firebase-admin/app');
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const { HocuspocusProvider } = await import('@hocuspocus/provider');
+  const { storyDoc } = await import('../src/application/timeline/sharedText');
+  const owner = db('owner'),
+    t = sample(1);
+  t.stories[0].body = 'Полтавская битва';
+  const base = (await commitTimeline(owner, t, [], actor('owner'), false, null)).timeline;
+  const root = doc(owner, 'timelines', t.id);
+  await setDoc(doc(root, 'config/groupEdit'), { code: 'access', updatedAt: serverTimestamp() });
+  await joinClass(t.id, 'writer');
+  const app = initializeApp({ projectId: 'demo-lenta' }, 'test-sync');
+  const server = createServer(
+    getFirestore(app),
+    async (uid) => ({ uid, email_verified: true, exp: Date.now() / 1000 + 3600 }),
+    0,
+  );
+  await server.listen();
+  const clients: InstanceType<typeof HocuspocusProvider>[] = [];
+  const synced = new Set<string>();
+  let revoked = false;
+  async function waitFor(check: () => boolean) {
+    for (let i = 0; i < 150; i++) {
+      if (check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 35));
+    }
+    assert.fail('Socket condition timed out: ' + [...synced]);
+  }
+  try {
+    for (const uid of ['owner', 'writer']) {
+      const provider = new HocuspocusProvider({
+        url: 'ws://127.0.0.1:' + server.address.port,
+        name: t.id + ':story:e_0',
+        document: storyDoc(base.stories[0]),
+        token: uid,
+        onSynced: ({ state }) => {
+          if (state) synced.add(uid);
+        },
+        onClose: () => {
+          if (uid === 'writer') revoked = true;
+        },
+        onAuthenticationFailed: () => {
+          if (uid === 'writer') revoked = true;
+        },
+      });
+      clients.push(provider);
+    }
+    await waitFor(() => synced.size === 2);
+    const [a, b] = clients.map((c) => c.document.getText('body'));
+    a.insert(0, 'FIRST ');
+    b.insert(b.length, ' LAST');
+    await waitFor(() => a.toString() === b.toString());
+    assert.equal(a.toString(), 'FIRST ' + base.stories[0].body + ' LAST');
+    assert.equal(revoked, false);
+    await deleteDoc(doc(root, 'editors/writer'));
+    await waitFor(() => revoked);
+  } finally {
+    for (const c of clients) {
+      c.destroy();
+      c.document.destroy();
+    }
+    await server.destroy();
+    await deleteApp(app);
   }
 });

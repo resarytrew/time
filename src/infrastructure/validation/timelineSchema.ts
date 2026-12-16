@@ -124,7 +124,19 @@ const stored = z.object({
   ownerId: id,
   ownerName: z.string().max(100),
   isDemo: z.boolean().optional(),
-  stories: z.array(story.safeExtend({ timelineId: id, authorId: id })).refine(unique),
+  stories: z
+    .array(
+      story.safeExtend({
+        timelineId: id,
+        authorId: id,
+        textState: z
+          .string()
+          .max(400000)
+          .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+          .optional(),
+      }),
+    )
+    .refine(unique),
 });
 export function decodeTimeline(input: unknown): TimelineData {
   const parsed = stored.safeParse(input);

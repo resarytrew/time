@@ -82,7 +82,8 @@ export const saveTimelineToFirestore = (
   groupOnly: boolean,
   revision: number | null,
   previousProcesses: TimelineData['processes'] = [],
-) => commitTimeline(db, timeline, previous, user, groupOnly, revision, previousProcesses);
+  baseline?: TimelineData,
+) => commitTimeline(db, timeline, previous, user, groupOnly, revision, previousProcesses, baseline);
 export const watchEditor = (id: string, uid: string, notify: (role: 'editor' | null) => void) =>
   watchEditorRole(db, id, uid, notify);
 
@@ -123,7 +124,10 @@ export async function deleteTimelineFromFirestore(timelineId: string): Promise<v
         });
       }
     }
-    await deleteCollectionDocs(`timelines/${timelineId}/editors`);
+    for(const kind of ['editors','history','historyParts','presence','comments','proposals']) {
+      await deleteCollectionDocs(`timelines/${timelineId}/${kind}`);
+    }
+    await deleteDoc(doc(parent,'lesson','current'));
     await deleteDoc(doc(parent, 'config', 'groupEdit'));
 
     // Finally delete the timeline document itself.
@@ -169,7 +173,9 @@ export async function fetchTimelineEditors(timelineId: string): Promise<Timeline
 export async function joinTimelineAsEditor(timelineId: string, code: string, user: User): Promise<void> {
   const path = `timelines/${timelineId}/editors/${user.uid}`;
   try {
-    await setDoc(doc(db, 'timelines', timelineId, 'editors', user.uid), {
+    const member = doc(db, 'timelines', timelineId, 'editors', user.uid);
+    if ((await getDoc(member)).exists()) return;
+    await setDoc(member, {
       uid: user.uid,
       displayName: clampStr(user.displayName || user.email?.split('@')[0] || 'Участник', 100),
       role: 'editor',
@@ -181,10 +187,15 @@ export async function joinTimelineAsEditor(timelineId: string, code: string, use
   }
 }
 
-export async function removeTimelineEditor(timelineId: string, editorUid: string): Promise<void> {
+export async function removeTimelineEditor(timelineId: string, editorUid: string): Promise<string> {
   const path = `timelines/${timelineId}/editors/${editorUid}`;
   try {
-    await deleteDoc(doc(db, 'timelines', timelineId, 'editors', editorUid));
+    const batch=writeBatch(db);
+    const code=crypto.randomUUID().slice(0,12);
+    batch.delete(doc(db, 'timelines', timelineId, 'editors', editorUid));
+    batch.set(doc(db,'timelines',timelineId,'config','groupEdit'),{code,updatedAt:serverTimestamp()});
+    await batch.commit();
+    return code;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

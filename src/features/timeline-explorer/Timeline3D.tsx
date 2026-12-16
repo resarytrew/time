@@ -42,6 +42,7 @@ export function Timeline3D({
               <div
                 key={card.story.id}
                 data-story-card="true"
+                data-id={card.story.id}
                 className="group absolute gallery-slide"
                 style={{
                   transform: `translate3d(${card.offsetX}px, ${card.translateY}px, 0) rotateY(${card.rotation}deg) scale(${card.scale})`,

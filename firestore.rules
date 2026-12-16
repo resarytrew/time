@@ -1,5 +1,13 @@
 rules_version = '2';
 
+// Private timeline subcollections (verified owner and active editors)
+// presence/{session}: uid, name, at, storyId, field, year, lane, zoom, center, cursor
+// comments/{id}: immutable uid, name, at, storyId and text
+// history/{id}: uid, name, at, summary, count, storyIds and JSON inverse delta
+// historyParts/{id}: continuation chunks with the same author and timestamp
+// proposals/{storyId}: uid, name, at and proposed story, moderated by owner
+// lesson/current: owner-only writes of flags, groups, assignments and focus
+// version increments on each card or process write. textState is base64 Yjs.
 // timelines/{id} holds metadata and a monotonically increasing revision.
 // stories/{id} and processes/{id} inherit access from that timeline.
 // A process stores id, title, description, categoryId ('' if unset) and two
@@ -72,6 +80,81 @@ service cloud.firestore {
         || isTimelineOwnerData(getTimeline(timelineId))
         || (isSignedIn() && exists(editorPath(timelineId, request.auth.uid)))
       );
+    }
+
+    function collaborator(id) {
+      let t = getTimeline(id);
+      return isVerified() && (isTimelineOwnerData(t) || isActiveGroupEditor(id,t));
+    }
+
+    function lesson(id) {
+      let path = /databases/$(database)/documents/timelines/$(id)/lesson/current;
+      return exists(path) && get(path).data.active ? get(path).data : {};
+    }
+
+    function freeEdit(id) {
+      let l = lesson(id);
+      return !l.get('locked',false) && l.get('groups',{}).size() == 0;
+    }
+
+    function groupAllows(g, s) {
+      let end = s.get('endDate',null) == null ? s.startDate : s.endDate;
+      return (g.category == '' || s.categoryId == g.category)
+        && s.startDate.era in ['AD','BC'] && end.era in ['AD','BC']
+        && s.startDate.year is int && end.year is int
+        && (s.startDate.era == 'AD' ? s.startDate.year : 1 - s.startDate.year) <= (end.era == 'AD' ? end.year : 1 - end.year)
+        && (s.startDate.era == 'AD' ? s.startDate.year : 1 - s.startDate.year) >= g.from
+        && (end.era == 'AD' ? end.year : 1 - end.year) <= g.to;
+    }
+
+    function assigned(id, story) {
+      let l = lesson(id);
+      return !l.get('locked',false) && (l.get('groups',{}).size() == 0 ||
+        groupAllows(l.groups[l.assignments[request.auth.uid]],story));
+    }
+
+    function canSubmit(id, story) {
+      return isTimelineOwnerData(getAfter(timelinePath(id)).data)
+        || (!lesson(id).get('review',false) && assigned(id,story));
+    }
+
+    function validVersion(data) {
+      return data.version is int && data.version == (resource == null ? 1 : existing().get('version',0)+1);
+    }
+
+    function signedEntry(data) {
+      return data.uid == request.auth.uid && isValidId(data.uid)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.at == request.time;
+    }
+
+    function validPresence(data) {
+      return data.keys().hasOnly(['uid','name','at','storyId','field','year','lane','zoom','center','cursor'])
+        && signedEntry(data) && (data.storyId == '' || isValidId(data.storyId))
+        && data.field in ['','title','intro','body','date','category','other']
+        && data.year is number && data.year >= -2000000 && data.year <= 2000000
+        && data.cursor is bool && data.center is number && data.center >= -2000000 && data.center <= 2000000
+        && data.zoom is number && data.zoom >= 1 && data.zoom <= 100
+        && data.lane is string && data.lane.size() <= 128;
+    }
+
+    function validLesson(data) {
+      return data.keys().hasOnly(['active','locked','review','groups','assignments','focus','zoom','signal'])
+        && data.active is bool && data.locked is bool && data.review is bool
+        && data.groups is map && data.groups.size() <= 30
+        && data.assignments is map && data.assignments.size() <= 200
+        && data.focus is number && data.focus >= -2000000 && data.focus <= 2000000
+        && data.zoom is number && data.zoom >= 1 && data.zoom <= 100
+        && data.signal is string && data.signal.size() <= 64;
+    }
+
+    function validHistory(data,part) {
+      return signedEntry(data) && data.content is string && data.content.size() <= 180000
+        && (part ? data.keys().hasOnly(['uid','name','at','content']) :
+          (data.keys().hasOnly(['uid','name','at','content','summary','count','storyIds'])
+            && data.summary is string && data.summary.size() <= 200
+            && data.count is int && data.count >= 1 && data.count <= 100
+            && data.storyIds is list && data.storyIds.size() <= 500));
     }
 
     // Every story or process mutation participates in the same commit as the parent.
@@ -155,17 +238,15 @@ service cloud.firestore {
     // Sort partial dates inclusively, without converting historical years to timestamps.
     function dateKey(d, end) {
       let year = d.era == 'AD' ? d.year : 1 - d.year;
-      let month = d.get('month', null);
-      let day = d.get('day', null);
-      let hour = d.get('hour', null);
-      let minute = d.get('minute', null);
-      return year * 100000000 + (month != null ? month : (end ? 12 : 1)) * 1000000
-        + (day != null ? day : (end ? 31 : 1)) * 10000
-        + (hour != null ? hour : (end ? 23 : 0)) * 100 + (minute != null ? minute : (end ? 59 : 0));
+      return year * 100000000 + (d.get('month',null) == null ? (end ? 12 : 1) : d.month) * 1000000
+        + (d.get('day',null) == null ? (end ? 31 : 1) : d.day) * 10000
+        + (d.get('hour',null) == null ? (end ? 23 : 0) : d.hour) * 100
+        + (d.get('minute',null) == null ? (end ? 59 : 0) : d.minute);
     }
 
     function isValidProcess(data, processId) {
-      return data.keys().hasOnly(['id','title','description','categoryId','startDate','endDate'])
+      return data.keys().hasOnly(['id','title','description','categoryId','startDate','endDate','version'])
+        && validVersion(data)
         && isValidId(processId) && data.id == processId
         && data.title is string && data.title.size() <= 160 && data.title.matches('.*[^[:space:]].*')
         && data.description is string && data.description.size() <= 4000
@@ -185,18 +266,17 @@ service cloud.firestore {
     function isValidStory(data, timelineId, storyId) {
       return data.keys().hasAll([
           'id', 'timelineId', 'authorId', 'title', 'intro', 'body',
-          'startDate', 'sortKey', 'categoryId', 'tags', 'link', 'media',
-          'createdAt', 'updatedAt'
+          'startDate', 'sortKey', 'categoryId', 'tags', 'link', 'media'
         ])
         && data.keys().hasOnly([
           'id', 'timelineId', 'authorId', 'title', 'intro', 'body',
           'startDate', 'endDate', 'sortKey', 'categoryId', 'processId', 'groupName', 'tags', 'link', 'media',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt','version','textState'
         ])
+        && (!('textState' in data) || (data.textState is string && data.textState.size() <= 400000))
         && data.id == storyId
         && isValidId(data.id)
         && data.timelineId == timelineId
-        && isValidId(data.timelineId)
         && isValidId(data.authorId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.intro is string && data.intro.size() <= 1200
@@ -212,9 +292,7 @@ service cloud.firestore {
         && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
         && data.link is string && data.link.size() <= 1000
         && data.media is list && data.media.size() <= 12
-        && (data.media.size() == 0 || data.media[0] is map)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && (data.media.size() == 0 || data.media[0] is map);
     }
 
     function isValidEditor(data, editorUid) {
@@ -304,7 +382,9 @@ service cloud.firestore {
           // Action 2: Active group editor may update categories/periods only
           (
             isActiveGroupEditor(timelineId, existing())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'periods', 'updatedAt','revision'])
+            && !lesson(timelineId).get('locked',false)
+            && (incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt','revision'])
+              || (freeEdit(timelineId) && incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'periods', 'updatedAt','revision'])))
           )
         );
 
@@ -315,8 +395,10 @@ service cloud.firestore {
       match /processes/{processId} {
         allow get, list: if isValidId(timelineId) && canReadTimeline(timelineId);
         allow create, update: if isVerified() && isValidId(timelineId)
+          && (isTimelineOwnerData(getAfter(timelinePath(timelineId)).data) || freeEdit(timelineId))
           && isValidProcess(incoming(), processId) && canWriteTimelineContent(timelineId);
         allow delete: if isVerified() && isValidId(timelineId) && isValidId(processId)
+          && (isTimelineOwnerData(getTimeline(timelineId)) || freeEdit(timelineId))
           && canWriteTimelineContent(timelineId);
       }
 
@@ -326,29 +408,62 @@ service cloud.firestore {
         allow list: if isValidId(timelineId) && canReadTimeline(timelineId);
 
         allow create: if isVerified()
-          && isValidStory(incoming(), timelineId, storyId)
+          && validVersion(incoming()) && isValidStory(incoming(), timelineId, storyId)
+          && canSubmit(timelineId,incoming())
           && incoming().authorId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && canWriteTimelineContent(timelineId);
 
         allow update: if isVerified()
-          && isValidStory(incoming(), timelineId, storyId)
-          && incoming().id == existing().id
-          && incoming().timelineId == existing().timelineId
-          && incoming().authorId == existing().authorId
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
+          && validVersion(incoming()) && isValidStory(incoming(), timelineId, storyId)
+          && request.resource.data.updatedAt == request.time
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id','timelineId','authorId','createdAt'])
           && canWriteTimelineContent(timelineId)
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'intro', 'body', 'startDate', 'endDate', 'sortKey',
-            'categoryId', 'processId', 'groupName', 'tags', 'link', 'media', 'updatedAt'
-          ]);
+          && (isTimelineOwnerData(getTimeline(timelineId)) || freeEdit(timelineId) ||
+            (assigned(timelineId,resource.data) && assigned(timelineId,request.resource.data)));
 
         allow delete: if isVerified()
           && isValidId(timelineId)
           && isValidId(storyId)
+          && (isTimelineOwnerData(getTimeline(timelineId)) || assigned(timelineId,existing()))
           && canWriteTimelineContent(timelineId);
+      }
+
+      match /lesson/current {
+        allow read: if collaborator(timelineId);
+        allow create,update: if isVerified() && isTimelineOwnerData(getTimeline(timelineId)) && validLesson(incoming());
+        allow delete: if isVerified() && isTimelineOwnerData(getTimeline(timelineId));
+      }
+      match /presence/{session} {
+        allow read: if collaborator(timelineId);
+        allow create: if collaborator(timelineId) && isValidId(session) && validPresence(incoming());
+        allow update: if collaborator(timelineId) && existing().uid == request.auth.uid && validPresence(incoming());
+        allow delete: if isVerified() && (isTimelineOwnerData(getTimeline(timelineId)) || existing().uid == request.auth.uid);
+      }
+      match /comments/{comment} {
+        allow read: if collaborator(timelineId);
+        allow create: if collaborator(timelineId) && isValidId(comment)
+          && incoming().keys().hasOnly(['uid','name','at','storyId','text']) && signedEntry(incoming())
+          && isValidId(incoming().storyId) && incoming().text is string && incoming().text.size() > 0
+          && incoming().text.size() <= 1500
+          && exists(/databases/$(database)/documents/timelines/$(timelineId)/stories/$(incoming().storyId));
+        allow delete: if collaborator(timelineId) && (isTimelineOwnerData(getTimeline(timelineId)) || existing().uid == request.auth.uid);
+      }
+      match /{kind}/{entry} {
+        allow read: if kind in ['history','historyParts'] && collaborator(timelineId);
+        allow create: if kind in ['history','historyParts'] && isValidId(entry)
+          && canWriteTimelineContent(timelineId) && validHistory(incoming(),kind=='historyParts');
+        allow delete: if kind in ['history','historyParts'] && isVerified() && isTimelineOwnerData(getTimeline(timelineId));
+      }
+      match /proposals/{proposal} {
+        allow read,delete: if isVerified() && isTimelineOwnerData(getTimeline(timelineId));
+        allow create: if collaborator(timelineId) && isValidId(proposal)
+          && incoming().keys().hasOnly(['uid','name','at','story']) && signedEntry(incoming())
+          && lesson(timelineId).get('review',false) && assigned(timelineId,incoming().story)
+          && incoming().story is map && !incoming().story.keys().hasAny(['textState','version','createdAt','updatedAt']) && incoming().story.id == proposal
+          && incoming().story.timelineId == timelineId && incoming().story.authorId == request.auth.uid
+          && isValidStory(incoming().story,timelineId,proposal);
       }
 
       // 2b. Owner-only Secret Group Edit Config

@@ -6,6 +6,7 @@ import { StoryModal } from './components/StoryModal';
 import { TimelineCanvas } from './components/TimelineCanvas';
 import { useWorkspace } from './app/useWorkspace';
 import { AuthDialog } from './features/auth/AuthDialog';
+import { LiveProvider } from './features/timeline-sharing/Live';
 import { StudioHeader } from './app/StudioHeader';
 
 const EditorPanel = lazy(() =>
@@ -42,6 +43,7 @@ export default function App() {
   const { ui, projects, edits, sharing } = workspace;
   const { editing, modalStory, previewMode } = ui;
   return (
+    <LiveProvider workspace={workspace}>
     <div className="lenta-app flex h-dvh w-full flex-col overflow-hidden">
       <main className="no-print relative flex min-h-0 flex-1 overflow-hidden lenta-workspace">
         <TimelineCanvas
@@ -195,5 +197,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </LiveProvider>
   );
 }

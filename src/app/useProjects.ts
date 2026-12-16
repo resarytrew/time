@@ -61,6 +61,20 @@ export function useProjects(
   runWithUnsavedGuard: (action: () => Promise<void>) => void,
   authVersion: number,
 ) {
+  const [invite, setInvite] = useState(() => {
+    const code = new URLSearchParams(location.hash.slice(1)).get('join');
+    return code && requestedTimelineId && /^[a-zA-Z0-9_-]{1,128}$/.test(requestedTimelineId) && code.length <= 32
+      ? { id: requestedTimelineId, code }
+      : null;
+  });
+  const [invited] = useState(!!invite);
+  function closeInvite() {
+    setInvite(null);
+    const url = new URL(location.href);
+    url.hash = '';
+    history.replaceState({}, '', url);
+    syncTimelineUrl(snapshot().history.current.id);
+  }
   const [userTimelines, setUserTimelines] = useState<TimelineData[]>(() => {
     const locals = loadLocalTimelines();
     const hasDemo = locals.some((t) => t.id === 'demo_space_history');
@@ -87,7 +101,10 @@ export function useProjects(
     if (user) {
       if (!user.emailVerified) {
         const locals = loadLocalTimelines();
-        setUserTimelines([createDemoTimeline(), ...locals.filter((item) => !item.isDemo && item.ownerId === 'guest')]);
+        setUserTimelines([
+          createDemoTimeline(),
+          ...locals.filter((item) => !item.isDemo && item.ownerId === 'guest'),
+        ]);
         return;
       }
       const nextUser = user;
@@ -117,7 +134,7 @@ export function useProjects(
   }, [authReady, user, authVersion]);
   // Load shared cloud timeline if ?timeline=ID is in URL
   useEffect(() => {
-    if (!authReady || !requestedTimelineId || requestedTimelineId === 'demo_space_history') {
+    if (invited || !authReady || !requestedTimelineId || requestedTimelineId === 'demo_space_history') {
       return;
     }
     // If it was found locally, initial state already loaded it.
@@ -273,6 +290,8 @@ export function useProjects(
     }
   };
   return {
+    invite: authReady ? invite : null,
+    closeInvite,
     userTimelines,
     setUserTimelines,
     saveStatusText,

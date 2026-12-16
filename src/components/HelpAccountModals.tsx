@@ -416,7 +416,7 @@ export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
         <div>
           <h3 className="text-base font-bold text-neutral-950">Есть несохранённые изменения</h3>
           <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
-            Вы изменили временную шкалу, но ещё не нажали «Сохранить». Сохранить изменения перед переходом или отменить их?
+            В ленте есть несохранённые изменения. Сохранить их перед переходом или отменить?
           </p>
         </div>
       </div>

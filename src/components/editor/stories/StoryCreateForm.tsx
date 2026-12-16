@@ -1,3 +1,4 @@
+import { useLive } from '../../../features/timeline-sharing/Live';
 import { ProcessSelect } from '../ProcessSelect';
 import { ArrowLeft } from 'lucide-react';
 import { formatTimelineDate } from '../../../utils/dateUtils';
@@ -29,6 +30,8 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
     setCreateError,
   } = editor;
   const { timeline } = props;
+  const room = useLive()?.workspace.room;
+  const review = room?.student && room.lesson.active && room.lesson.review;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -210,12 +213,16 @@ export function StoryCreateForm({ editor, props }: { editor: StoryEditor['creati
         )}
         <button
           type="submit"
-          disabled={multi && (!parsed.length || parsed.some((row) => row.error))}
+          disabled={room?.sending || (multi && (!parsed.length || parsed.some((row) => row.error)))}
           className="w-full disabled:opacity-50 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors"
         >
-          {multi ? `Добавить события · ${parsed.length}` : 'Добавить на временную шкалу'}
+          {review
+            ? 'Отправить на проверку'
+            : multi
+              ? `Добавить события · ${parsed.length}`
+              : 'Добавить на временную шкалу'}
         </button>
-        {!multi && (
+        {!multi && !review && (
           <button
             type="button"
             onClick={() => createStory(true)}

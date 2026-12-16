@@ -12,6 +12,7 @@ import {
   LogIn,
   Menu,
 } from 'lucide-react';
+import { TeamButton } from '../features/timeline-sharing/Live';
 import { isLocalOnlyTimeline } from '../features/timeline-sharing/access';
 import { assetUrl } from '../utils/assetPaths';
 import type { HeaderModel } from './workspaceTypes';
@@ -110,6 +111,7 @@ export function StudioHeader({ workspace, create }: { workspace: HeaderModel; cr
           </span>
         )}
       </div>
+      <TeamButton />
       <div className="account-menu-wrap">
         <button
           type="button"

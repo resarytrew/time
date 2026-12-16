@@ -1,3 +1,5 @@
+import { useLive } from '../../../features/timeline-sharing/Live';
+import { yearDate, astronomicalYear } from '../../../domain/time/calendar';
 import { containsStory } from '../../../domain/timeline/processes';
 import { createStory as buildStory } from '../../../domain/timeline/timelineOperations';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +20,8 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     onFocusStoryDate,
     currentUserId,
   } = props;
+  const room = useLive()?.workspace.room;
+  const assignment = room?.student && room.lesson.active ? room.group : undefined;
   const [multi, setMulti] = useState(false);
   const [lines, setLines] = useState('');
   const parsed = useMemo(() => parseEventLines(lines), [lines]);
@@ -43,11 +47,15 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     setCreateError('');
     setLastAddedTitle('');
     setNewTitle('');
-    setNewCategory(createRequest.categoryId ?? timeline.categories[0]?.id ?? '');
+    setNewCategory(assignment?.category || (createRequest.categoryId ?? timeline.categories[0]?.id ?? ''));
     setProcessId(createRequest.processId ?? '');
     setEndDate(null);
     const parent = timeline.processes.find((p) => p.id === createRequest.processId);
-    setNewDate(parent?.startDate ?? cursorDate(createRequest.year, createRequest.span ?? 100));
+    const initial = parent?.startDate ?? cursorDate(createRequest.year, createRequest.span ?? 100);
+    const year = astronomicalYear(initial);
+    setNewDate(
+      assignment && (year < assignment.from || year > assignment.to) ? yearDate(assignment.from) : initial,
+    );
     onSelectStory(null);
     onCreateRequestHandled();
   }, [createRequest, onSelectStory, onCreateRequestHandled]);
@@ -63,14 +71,22 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     if (multi) {
       if (!parsed.length || parsed.some((row) => row.error)) return;
       const batch = parsed.map((row) =>
-        buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, row.title, row.date!, newCategory, processId),
+        buildStory(
+          timeline,
+          'st_' + crypto.randomUUID(),
+          currentUserId,
+          row.title,
+          row.date!,
+          newCategory,
+          processId,
+        ),
       );
       const outside = process && batch.findIndex((s) => !containsStory(process, s));
       if (outside != null && outside >= 0) {
         setCreateError('Строка ' + parsed[outside].number + ' выходит за границы процесса.');
         return;
       }
-      onAddStory(batch);
+      if (!onAddStory(batch)) return;
       if (!processId) onFocusStoryDate(batch[0].sortKey);
       setLines('');
       setIsCreating(false);
@@ -86,7 +102,15 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
       return;
     }
     const story = {
-      ...buildStory(timeline, 'st_' + crypto.randomUUID(), currentUserId, newTitle, newDate, newCategory, processId),
+      ...buildStory(
+        timeline,
+        'st_' + crypto.randomUUID(),
+        currentUserId,
+        newTitle,
+        newDate,
+        newCategory,
+        processId,
+      ),
       endDate,
     };
     if (endDate && (!validDate(endDate) || dateToDecimalYear(endDate) < story.sortKey)) {
@@ -97,7 +121,7 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
       setCreateError('Укажите даты в пределах выбранного процесса.');
       return;
     }
-    onAddStory(story);
+    if (!onAddStory(story)) return;
     onFocusStoryDate(story.sortKey);
     setNewTitle('');
     if (continueAdding) {

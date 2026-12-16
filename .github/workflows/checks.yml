@@ -24,6 +24,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:rules
+      - run: npm run test:presence
       - run: npm run build
       - name: Verify GitHub Pages bundle
         env:

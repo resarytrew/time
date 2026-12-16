@@ -1,3 +1,4 @@
+import { Cursors } from '../features/timeline-sharing/Live';
 import { ProcessDialog, ProcessTracks } from '../features/timeline-explorer/ProcessTracks';
 import { CommandWheel } from './CommandWheel';
 import React, { useState } from 'react';
@@ -208,6 +209,7 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
             />
           </div>
         )}
+        <Cursors viewport={viewport.window} stage={stageRef} width={stageWidth} board={categoryBoard} mode={timeline.look.viewMode} />
         <TimelineCompare canvas={canvas} activities={activities} tools={tools} images={images} />
         <TimelineIndex canvas={canvas} filters={filters} activities={activities} tools={tools} />
         <TimelineTour filters={filters} activities={activities} tools={tools} />

@@ -95,6 +95,7 @@ export function Timeline2D({
               <div
                 key={story.id}
                 data-story-card="true"
+                data-id={story.id}
                 className="group absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 hover:z-40"
                 style={{
                   left: `${xPct}%`,

@@ -31,6 +31,8 @@ export interface StoryRequest {
 }
 
 export interface Story {
+  /** Base64 Yjs state, omitted from portable exports. */
+  textState?: string;
   id: string;
   timelineId: string;
   authorId: string;

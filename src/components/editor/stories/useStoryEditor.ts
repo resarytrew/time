@@ -20,7 +20,7 @@ export interface StoriesTabProps {
   onOpenProcesses: () => void;
   createRequest: StoryRequest | null;
   onCreateRequestHandled: () => void;
-  onAddStory: (story: Story | Story[]) => void;
+  onAddStory: (story: Story | Story[]) => boolean;
   onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
   onBulkTags: (ids: string[], tags: string[], remove: boolean) => void;
   onBulkStories: (ids: string[], categoryId: string | null) => void;

@@ -1,3 +1,5 @@
+import {useLive} from '../features/timeline-sharing/Live';
+import {color} from '../features/timeline-sharing/presence';
 import { dateToDecimalYear } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
 import { resizeRange } from '../features/timeline-explorer/timelineGeometry';
@@ -37,6 +39,7 @@ export function BottomScrubber({
   onWheelMenu,
   onJump,
 }: Props) {
+  const live=useLive();
   const drag = useRef<{ side: string; offset: number; edge: number } | null>(null);
   const { startYear, endYear, settings, look } = timeline;
   const total = Math.max(1, endYear - startYear);
@@ -138,10 +141,13 @@ export function BottomScrubber({
             e.currentTarget.setPointerCapture(e.pointerId);
             if (!side) move(e);
           }}
-          onPointerMove={move}
+          onPointerMove={e=>{move(e);live?.publish({year:yearAt(e),cursor:true,lane:''})}}
+          onPointerLeave={()=>live?.publish({cursor:false})}
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
         >
+          {live?.peers.filter(p=>p.cursor).map(p=><span key={p.uid} aria-hidden className="map-peer"
+            style={{left:pct(p.year)+'%',background:color(p.uid)}}/>)}
           {ticks.map((t) => (
             <span
               key={t.key}

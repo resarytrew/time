@@ -1,0 +1,250 @@
+.team-control {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  top: 56px;
+  right: 110px;
+  pointer-events: auto;
+}
+.studio-header button.team-open {
+  padding: 0 12px;
+  gap: 6px;
+  height: 33px;
+  max-width: 230px;
+  font-size: 12px;
+  border: 1px solid #ffffff36;
+  border-radius: 20px;
+  background: #1a293ff2;
+  color: white;
+}
+.studio-header .team-open b {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #1a293f;
+}
+.team-open b + b {
+  margin-left: -11px;
+}
+.live-alert {
+  position: fixed;
+  bottom: 88px;
+  left: 1rem;
+  background: #fff2cb;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #513514;
+  z-index: 51;
+}
+.live-shade,
+.team-dialog::backdrop {
+  background: #0b152d70;
+  backdrop-filter: blur(4px);
+}
+.live-shade {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 75;
+}
+.team-dialog {
+  width: min(calc(100vw - 24px), 480px);
+  max-height: 85dvh;
+  margin: auto;
+  border: 1px solid #dce1ea;
+  border-radius: 18px;
+  background: white;
+  color: #1b273d;
+  box-shadow: 0 24px 80px #0e23433d;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  font:
+    14px/1.5 Manrope,
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.team-dialog header,
+.team-dialog nav,
+.team-dialog section,
+.team-dialog article,
+.team-dialog details,
+.team-dialog p,
+.team-dialog label,
+.team-row {
+  margin-block: 10px;
+}
+.team-dialog h2 {
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+.team-dialog h3 {
+  font-weight: 750;
+  font-size: 15px;
+  margin-top: 16px;
+}
+.team-dialog p {
+  font-size: 13px;
+  color: #58657a;
+  margin-block: 6px;
+}
+.team-dialog nav,
+.team-row,
+.team-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.team-row {
+  justify-content: space-between;
+}
+.team-row > div {
+  flex: 1;
+}
+.team-dialog nav {
+  border-bottom: 1px solid #d9e2f0;
+  padding-block: 4px 14px;
+}
+.team-dialog button,
+.team-dialog input:not([type='checkbox']),
+.team-dialog select,
+.team-dialog summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 9px;
+  padding: 8px 11px;
+  background: #eef2fa;
+  color: #233c67;
+  max-width: 100%;
+  min-width: 0;
+}
+.team-dialog button:hover,
+.team-dialog summary:hover {
+  background: #dce7fc;
+}
+.team-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.team-dialog button[aria-pressed='true'],
+.team-dialog button.primary {
+  background: #235dca;
+  color: #fff;
+}
+.team-dialog input:not([type='checkbox']),
+.team-dialog select {
+  border: 1px solid #d9e2ef;
+  background: #fff;
+}
+.team-dialog input:not([type='checkbox']) {
+  cursor: text;
+}
+.team-dialog article {
+  padding: 12px 14px;
+  border: 1px solid #dee5ee;
+  border-radius: 12px;
+}
+.team-dialog [role='alert'] {
+  color: #82410b;
+  background: #fffaea;
+  border-radius: 10px;
+  padding: 12px;
+}
+.team-qr {
+  display: grid;
+  justify-items: center;
+}
+.team-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-block: 12px;
+}
+.map-rail .map-peer {
+  position: absolute;
+  width: 3px;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  pointer-events: none;
+  transition: left 0.2s;
+}
+.live-cursors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 39;
+  overflow: hidden;
+}
+.live-cursors > span {
+  position: absolute;
+  transition: left 0.2s linear;
+}
+.live-cursors b {
+  position: absolute;
+  top: 15px;
+  margin-left: 10px;
+  color: white;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+  width: max-content;
+  max-width: 115px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px #0002;
+}
+@container (max-width:740px) {
+  .team-control {
+    top: 9px;
+    right: 136px;
+  }
+  .studio-header .team-open span,
+  .studio-header .team-open b ~ b {
+    display: none;
+  }
+  .studio-header button.team-open {
+    max-width: 75px;
+    padding: 0 7px;
+    font-size: 10px;
+    white-space: normal;
+  }
+  .studio-header:has(.team-open) .project-switch {
+    max-width: calc(100% - 230px);
+  }
+}
+
+.lenta-context-header button.team-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  margin-left: auto;
+  width: auto;
+  padding: 0 8px;
+  background: #ffffff0d;
+}
+.team-dialog[role='dialog'] {
+  color-scheme: light;
+}
+.team-dialog [type='checkbox'] {
+  accent-color: #235dca;
+}
+.team-dialog header {
+  margin-top: 0;
+}

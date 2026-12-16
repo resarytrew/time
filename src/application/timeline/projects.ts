@@ -10,11 +10,12 @@ export interface Actor {
 export interface TimelineSnapshot {
   timeline: TimelineData;
   revision: number;
+  minimumRevision?: number;
 }
 export class RevisionConflict extends Error {
   constructor() {
     super(
-      'Проект уже изменён в облаке. Черновик сохранён в редакторе. Экспортируйте его в JSON и откройте актуальную версию перед повторным сохранением.',
+      'Получены новые изменения. После сверки сохранение повторится автоматически.',
     );
   }
 }
@@ -32,6 +33,7 @@ export interface ProjectStorage {
     groupOnly: boolean,
     revision: number | null,
     previousProcesses: TimelineData['processes'],
+    baseline?: TimelineData,
   ) => Promise<TimelineSnapshot>;
 }
 export function createTimeline(user: Actor | null, title: string, startYear: number, endYear: number) {
@@ -81,6 +83,7 @@ export async function saveTimeline(
     target.ownerId !== user.uid,
     local ? null : revision,
     local ? [] : baseline.processes,
+    local ? undefined : baseline,
   );
 }
 

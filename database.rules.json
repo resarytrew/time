@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "connections": {
+      "$uid": {
+        "$session": {
+          ".read": "auth != null && auth.token.email_verified == true",
+          ".write": "auth != null && auth.uid == $uid && auth.token.email_verified == true",
+          ".validate": "$session.matches(/^[a-zA-Z0-9_-]{20}$/) && newData.isBoolean() && newData.val() == true"
+        }
+      }
+    }
+  }
+}

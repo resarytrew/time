@@ -54,7 +54,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   onRefreshFromCloud,
 }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [codeDraft, setCodeDraft] = useState(groupCode || 'KLASS2026');
+  const [codeDraft, setCodeDraft] = useState(groupCode || crypto.randomUUID().slice(0, 8));
   const [savingCode, setSavingCode] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [importError, setImportError] = useState('');
@@ -118,7 +118,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
       timeline,
     };
     downloadFile(
-      JSON.stringify(payload, null, 2),
+      JSON.stringify(payload, (key, value) => key === 'textState' ? undefined : value, 2),
       `${timeline.title.replace(/[^\wа-яА-ЯёЁ-]+/g, '_') || 'lenta'}.json`,
       'application/json;charset=utf-8'
     );
@@ -293,7 +293,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
           </label>
         </div>
         <p className="text-[11px] leading-relaxed text-neutral-600">
-          Идеально для учителя и класса: ученики смогут добавлять и редактировать истории на одной общей шкале по секретному коду приглашения.
+          После включения откройте список участников вверху. Там можно показать QR-код, начать урок и назначить задания группам.
         </p>
 
         {!isSignedIn && (

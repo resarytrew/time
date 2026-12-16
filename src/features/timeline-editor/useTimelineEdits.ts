@@ -18,6 +18,7 @@ import { sanitizeImportedTimeline } from '../timeline-import-export/importTimeli
 import { computeInitialCenterYear, zoomForRange } from '../timeline-explorer/timelineGeometry';
 
 export function useTimelineEdits({
+  propose,
   user,
   draft: { draftTimeline, setDraftTimeline },
   ui: {
@@ -34,8 +35,12 @@ export function useTimelineEdits({
   access: { canEdit, canEditTimelineMeta },
   showToast,
 }: {
+  propose?: (stories: Story[]) => Promise<void>;
   user: { uid: string } | null;
-  draft: { draftTimeline: TimelineData; setDraftTimeline: (update: (prev: TimelineData) => TimelineData) => void };
+  draft: {
+    draftTimeline: TimelineData;
+    setDraftTimeline: (update: (prev: TimelineData) => TimelineData) => void | false;
+  };
   ui: {
     setViewZoom: (zoom: number | null) => void;
     closeEditor: () => void;
@@ -52,9 +57,19 @@ export function useTimelineEdits({
 }) {
   // --- Draft mutations (all update live immediately!) ---
   const handleAddStory = (input: Story | Story[]) => {
-    if (!canEdit) return;
+    if (!canEdit) return false;
     const batch = Array.isArray(input) ? input : [input];
-    setDraftTimeline((prev) => operations.addTimelineStories(prev, batch));
+    if (propose) {
+      void propose(batch).then(
+        () => {
+          closeEditor();
+          showToast('Отправлено учителю на проверку');
+        },
+        (err) => showToast(err instanceof Error ? err.message : 'Не удалось отправить предложение'),
+      );
+      return false;
+    }
+    if (setDraftTimeline((prev) => operations.addTimelineStories(prev, batch)) === false) return false;
     if (Array.isArray(input)) {
       const process = draftTimeline.processes.find((p) => p.id === batch[0]?.processId);
       if (process) focusProcess(process);
@@ -62,6 +77,7 @@ export function useTimelineEdits({
       closeEditor();
       showToast('Добавлено событий — ' + batch.length);
     }
+    return true;
   };
 
   const handleUpdateStory = (updated: Story) => {
@@ -103,7 +119,8 @@ export function useTimelineEdits({
   function focusProcess(process: HistoricalProcess) {
     const from = dateToDecimalYear(process.startDate);
     const to = processEnd(process.endDate);
-    const total = Math.max(draftTimeline.endYear, Math.ceil(to)) - Math.min(draftTimeline.startYear, Math.floor(from));
+    const total =
+      Math.max(draftTimeline.endYear, Math.ceil(to)) - Math.min(draftTimeline.startYear, Math.floor(from));
     setViewZoom(zoomForRange(total, from, to));
     setCenterYear((from + to) / 2);
     if ((viewerMode ?? draftTimeline.look.viewMode) === '3d') setViewerMode('2d');
@@ -135,7 +152,11 @@ export function useTimelineEdits({
       showToast('Импортировать JSON может только владелец шкалы.');
       return;
     }
-    const sanitized = sanitizeImportedTimeline(imported, draftTimeline, user?.uid || draftTimeline.ownerId || 'guest');
+    const sanitized = sanitizeImportedTimeline(
+      imported,
+      draftTimeline,
+      user?.uid || draftTimeline.ownerId || 'guest',
+    );
     if (!sanitized) {
       showToast('Файл не соответствует формату Ленты JSON.');
       return;
@@ -161,12 +182,12 @@ export function useTimelineEdits({
   }
   function duplicateStory(story: Story) {
     const copy = copyStory(story, user?.uid || 'guest');
-    handleAddStory(copy);
+    if (!handleAddStory(copy)) return;
     openPanel('stories', copy);
   }
   function toggleViewMode() {
     const nextMode = (viewerMode ?? draftTimeline.look.viewMode) === '2d' ? '3d' : '2d';
-    if (canEditTimelineMeta && editing) {
+    if (canEditTimelineMeta && editing && !draftTimeline.groupEditEnabled) {
       handleUpdateLook({ viewMode: nextMode });
     } else {
       setViewerMode(nextMode);

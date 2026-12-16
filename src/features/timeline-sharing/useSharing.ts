@@ -1,11 +1,8 @@
+import { doc, collection, onSnapshot } from 'firebase/firestore';
+import { db } from '../../firebase';
 import { useEffect, useState } from 'react';
 import { type User } from 'firebase/auth';
-import {
-  fetchGroupEditCode,
-  fetchTimelineEditors,
-  removeTimelineEditor,
-  saveGroupEditCode,
-} from '../../services/timelineService';
+import { removeTimelineEditor, saveGroupEditCode } from '../../services/timelineService';
 import type { TimelineData, TimelineEditorMember } from '../../types/timeline';
 
 import { isLocalOnlyTimeline } from './access';
@@ -31,30 +28,39 @@ export function useSharing(
     setGroupCode('');
     setEditors([]);
   }, [draftTimeline.id, user]);
-  // Load group edit metadata when owner views Share tab on a cloud timeline
+  // Keep the owner roster and the current invitation in sync during a lesson.
   useEffect(() => {
-    if (!user || activeTab !== 'share' || draftTimeline.isDemo || draftTimeline.ownerId !== user.uid) {
+    if (
+      !user ||
+      (!draftTimeline.groupEditEnabled && activeTab !== 'share') ||
+      draftTimeline.isDemo ||
+      draftTimeline.ownerId !== user.uid
+    ) {
       return;
     }
-    let cancelled = false;
-    (async () => {
-      try {
-        const [code, list] = await Promise.all([
-          fetchGroupEditCode(draftTimeline.id),
-          fetchTimelineEditors(draftTimeline.id),
-        ]);
-        if (!cancelled) {
-          setGroupCode(code);
-          setEditors(list);
-        }
-      } catch {
-        // Ignore if not saved to cloud yet or no access.
-      }
-    })();
+    const parent = doc(db, 'timelines', draftTimeline.id);
+    const config = onSnapshot(
+      doc(parent, 'config/groupEdit'),
+      (s) => setGroupCode(s.data()?.code || ''),
+      () => setGroupCode(''),
+    );
+    const roster = onSnapshot(
+      collection(parent, 'editors'),
+      (s) => setEditors(s.docs.map((d) => d.data() as TimelineEditorMember)),
+      () => setEditors([]),
+    );
     return () => {
-      cancelled = true;
+      config();
+      roster();
     };
-  }, [user, activeTab, draftTimeline.id, draftTimeline.isDemo, draftTimeline.ownerId]);
+  }, [
+    user,
+    activeTab,
+    draftTimeline.groupEditEnabled,
+    draftTimeline.id,
+    draftTimeline.isDemo,
+    draftTimeline.ownerId,
+  ]);
   async function onSaveGroupCode(code: string) {
     if (!user) return;
     try {
@@ -73,9 +79,9 @@ export function useSharing(
   }
   async function onRemoveEditor(uid: string) {
     try {
-      await removeTimelineEditor(draftTimeline.id, uid);
+      setGroupCode(await removeTimelineEditor(draftTimeline.id, uid));
       setEditors((prev) => prev.filter((e) => e.uid !== uid));
-      showToast('Участник удалён из группового редактирования');
+      showToast('Участник удалён. Код и QR-приглашение обновлены.');
     } catch (err) {
       reportError(err, 'Не удалось удалить участника.');
     }

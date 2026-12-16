@@ -1,3 +1,4 @@
+import { TeamButton } from '../../features/timeline-sharing/Live';
 import type { StoryTextField } from '../../utils/storyText';
 import React from 'react';
 import type { User } from 'firebase/auth';
@@ -40,7 +41,7 @@ interface EditorPanelProps extends ProcessActions {
   onSignIn: () => void;
   createRequest: StoryRequest | null;
   onCreateRequestHandled: () => void;
-  onAddStory: (story: Story | Story[]) => void;
+  onAddStory: (story: Story | Story[]) => boolean;
   onReplaceStoryText: (ids: string[], field: StoryTextField, find: string, replacement: string) => void;
   onBulkTags: (ids: string[], tags: string[], remove: boolean) => void;
   onBulkStories: (ids: string[], categoryId: string | null) => void;
@@ -121,6 +122,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({
           {current && <current.icon className="size-5" />}
           {current?.label || 'Редактор'}
         </strong>
+        <TeamButton inline/>
         <button type="button" onClick={onToggleOpen} aria-label="Закрыть редактор">
           ×
         </button>

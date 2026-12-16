@@ -1,3 +1,6 @@
+import { Comments } from '../../../features/timeline-sharing/Comments';
+import { EditingPeers } from '../../../features/timeline-sharing/Live';
+import { useSharedStory } from '../../../features/timeline-sharing/useSharedStory';
 import { ProcessSelect } from '../ProcessSelect';
 import { copyStory } from '../../../utils/copyStory';
 import { normalizeStoryGroup } from '../../../utils/storyGroups';
@@ -23,10 +26,11 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
   } = props;
   const [groupDraft, setGroupDraft] = useState<{ storyId: string; name: string; ids: string[] } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const shared=useSharedStory(activeStory??undefined,onUpdateStory);
   if (!activeStory) return null;
   const duplicateStory = () => {
     const copy = copyStory(activeStory, currentUserId);
-    onAddStory(copy);
+    if(!onAddStory(copy)) return;
     onSelectStory(copy.id);
     onFocusStoryDate(copy.sortKey);
   };
@@ -38,7 +42,8 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" onFocus={e=>shared.focus(e.target.id)} onBlur={shared.blur}>
+      <EditingPeers id={activeStory.id}/>
       {/* Top bar: Все события + Prev/Next arrows + Add Story */}
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-neutral-200">
         <button
@@ -202,8 +207,7 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
           id="edit-story-title"
           maxLength={200}
           type="text"
-          value={activeStory.title}
-          onChange={(e) => updateField({ title: e.target.value })}
+          {...shared.bind('title')}
           className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-900 focus:border-blue-500 focus:outline-none"
         />
       </div>
@@ -216,8 +220,8 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
         <textarea
           id="edit-story-intro"
           rows={3}
-          value={activeStory.intro}
-          onChange={(e) => updateField({ intro: e.target.value })}
+          {...shared.bind('intro')}
+          maxLength={1200}
           placeholder="Краткое описание события (отображается на карточке и в начале окна истории)"
           className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-none"
         />
@@ -288,12 +292,13 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
         <textarea
           id="edit-story-body"
           rows={5}
-          value={activeStory.body}
-          onChange={(e) => updateField({ body: e.target.value })}
+          {...shared.bind('body')}
+          maxLength={12000}
           placeholder="Подробный рассказ. Используйте пустую строку между абзацами. Для ссылки напишите [текст](https://example.com)."
           className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-none"
         />
       </div>
+      <Comments storyId={activeStory.id}/>
       {/* Delete Story with safe inline confirmation */}
       <div className="border-t border-neutral-200 pt-4">
         {confirmDeleteId === activeStory.id ? (

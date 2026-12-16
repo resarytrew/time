@@ -1,6 +1,7 @@
 import {
   doc,
   deleteField,
+  increment,
   onSnapshot,
   collection,
   query,
@@ -16,6 +17,10 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import type { Story, TimelineData } from '../../types/timeline';
+import { watchTimeline } from './liveTimeline';
+import { equal } from '../../application/timeline/merge';
+import { editedDoc, encodeText, textFields } from '../../application/timeline/sharedText';
+import { metadata, versionDelta } from '../../application/timeline/versions';
 import { normalizeStoryGroup } from '../../utils/storyGroups';
 import { toPortableAssetUrl } from '../../utils/assetPaths';
 import { decodeTimeline } from '../validation/timelineSchema';
@@ -29,9 +34,9 @@ function sanitizeStoryPayload(story: Story, timelineId: string, authorId: string
     id: story.id,
     timelineId,
     authorId,
-    title: clampStr(story.title, 200) || 'Без названия',
-    intro: clampStr(story.intro, 1200),
-    body: clampStr(story.body, 12000),
+    title: story.title,
+    intro: story.intro,
+    body: story.body,
     startDate: story.startDate,
     endDate: story.endDate ?? null,
     sortKey: Number.isFinite(story.sortKey) ? story.sortKey : 0,
@@ -115,7 +120,31 @@ export async function loadTimeline(db: Firestore, id: string): Promise<TimelineS
     timeline.stories.sort((a, b) => a.sortKey - b.sortKey);
     return { timeline, revision: version };
   }
-  throw new RevisionConflict();
+  // A class can keep writing through all three paginated reads. Bootstrap
+  // from a single consistent listener barrier instead of failing to open.
+  return new Promise((resolve, reject) => {
+    const stop = watchTimeline(
+      db,
+      id,
+      (s) => {
+        cleanup();
+        resolve(s);
+      },
+      (e) => {
+        cleanup();
+        reject(e);
+      },
+      () => {},
+    );
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new RevisionConflict());
+    }, 15000);
+    function cleanup() {
+      clearTimeout(timeout);
+      stop();
+    }
+  });
 }
 
 // A null revision is create-only. Legacy documents without revision start at zero.
@@ -128,26 +157,57 @@ export async function commitTimeline(
   groupOnly: boolean,
   expected: number | null,
   previousProcesses: TimelineData['processes'] = [],
+  baseline?: TimelineData,
 ): Promise<TimelineSnapshot> {
   const parent = doc(db, 'timelines', timeline.id);
   const beforeProcesses = new Map((expected === null ? [] : previousProcesses).map((p) => [p.id, p]));
   const processIds = new Set(timeline.processes.map((p) => p.id));
   const before = new Map((expected === null ? [] : previous).map((s) => [s.id, s]));
   const ids = new Set(timeline.stories.map((s) => s.id));
-  const changes = timeline.stories.filter((s) => JSON.stringify(s) !== JSON.stringify(before.get(s.id)));
+  const changes = timeline.stories.filter((s) => !equal(s, before.get(s.id)));
   const removed = [...before.keys()].filter((id) => !ids.has(id));
-  const stories = timeline.stories.map((s) =>
-    sanitizeStoryPayload(s, timeline.id, before.get(s.id)?.authorId || actor.uid),
-  );
+  const stories = timeline.stories.map((s) => {
+    const prior = before.get(s.id);
+    const payload = sanitizeStoryPayload(s, timeline.id, prior?.authorId || actor.uid);
+    let textState = prior?.textState;
+    if (s.textState !== textState || (prior && textFields.some((k) => s[k] !== prior[k]))) {
+      const shared = editedDoc(prior ?? s, s);
+      textState = encodeText(shared);
+      shared.destroy();
+    }
+    return textState ? { ...payload, textState } : payload;
+  });
   const payloads = new Map(stories.map((s) => [s.id, s]));
+  const touched = [...changes.map((s) => s.id), ...removed];
+  // Independent cards use document preconditions. Increment the parent as an
+  // invalidation signal without reading (and thus locking) it in this transaction.
+  const cardsOnly =
+    baseline &&
+    expected !== null &&
+    touched.length > 0 &&
+    touched.length <= 50 &&
+    equal(metadata(timeline), metadata(baseline)) &&
+    equal(timeline.processes, baseline.processes);
+  const history = doc(collection(parent, 'history'));
   try {
-    return await runTransaction(db, async (tx) => {
-      const current = await tx.get(parent);
-      const data = current.data();
-      const version = data ? revision(data) : null;
+    const result = await runTransaction(db, async (tx) => {
+      if (cardsOnly) {
+        const docs = await Promise.all(touched.map((id) => tx.get(doc(parent, 'stories', id))));
+        for (const snap of docs) {
+          const prior = before.get(snap.id);
+          if (snap.exists() !== !!prior) throw new RevisionConflict();
+          if (prior) {
+            const actual = decodeTimeline({ ...baseline, stories: [snap.data()] }).stories[0];
+            if (!equal(actual, prior)) throw new RevisionConflict();
+          }
+        }
+      }
+      const current = cardsOnly ? null : await tx.get(parent);
+      const data = cardsOnly ? baseline : current?.data();
+      const version = cardsOnly ? expected : data ? revision(data) : null;
       if (version !== expected) throw new RevisionConflict();
       const next = (version ?? 0) + 1;
-      const stamp = { revision: next, updatedAt: serverTimestamp() };
+      const stamp = { revision: cardsOnly ? increment(1) : next, updatedAt: serverTimestamp() };
       const meta = sanitizeTimelineDoc(
         timeline,
         data?.ownerId ?? actor.uid,
@@ -156,11 +216,14 @@ export async function commitTimeline(
       if (groupOnly && !data) throw new RevisionConflict();
       const patch = groupOnly ? { categories: meta.categories, periods: meta.periods } : meta;
       const saved = decodeTimeline({ ...data, ...patch, stories, processes: timeline.processes, isDemo: false });
-      if (data) tx.update(parent, { ...patch, ...stamp });
+      if (cardsOnly) tx.update(parent, stamp);
+      else if (data) tx.update(parent, { ...patch, ...stamp });
       else tx.set(parent, { ...meta, ...stamp, createdAt: serverTimestamp() });
       for (const process of saved.processes) {
-        if (JSON.stringify(process) !== JSON.stringify(beforeProcesses.get(process.id))) {
-          tx.set(doc(parent, 'processes', process.id), process);
+        if (!equal(process, beforeProcesses.get(process.id))) {
+          const processRef = doc(parent, 'processes', process.id);
+          if (beforeProcesses.has(process.id)) tx.update(processRef, { ...process, version: increment(1) });
+          else tx.set(processRef, { ...process, version: 1 });
         }
       }
       for (const id of beforeProcesses.keys()) {
@@ -168,17 +231,48 @@ export async function commitTimeline(
       }
       for (const story of changes) {
         const ref = doc(collection(parent, 'stories'), story.id);
-        const payload = { ...payloads.get(story.id)!, updatedAt: serverTimestamp() };
+        const payload = { ...payloads.get(story.id)!, version: increment(1), updatedAt: serverTimestamp() };
         if (before.has(story.id))
           tx.update(ref, {
             ...payload,
+            ...(before.get(story.id)?.groupName !== undefined && story.groupName === undefined
+              ? { groupName: deleteField() }
+              : {}),
             ...(before.get(story.id)?.processId && !story.processId ? { processId: deleteField() } : {}),
           });
         else tx.set(ref, { ...payload, createdAt: serverTimestamp() });
       }
       for (const id of removed) tx.delete(doc(collection(parent, 'stories'), id));
-      return { timeline: saved, revision: next };
+      if (baseline) {
+        const delta = versionDelta(baseline, saved);
+        const content = JSON.stringify(delta, (k, v) => (k === 'textState' || k === 'after' ? undefined : v));
+        const parts = content.match(/[\s\S]{1,180000}/gu) ?? [];
+        const first = delta.stories[0] ?? delta.processes[0];
+        const summary = first ? first.after?.title || first.before?.title || 'Событие' : 'Настройки ленты';
+        const author = {
+          uid: actor.uid,
+          name: clampStr(actor.displayName || 'Участник ' + actor.uid.slice(0, 4), 80) || 'Участник',
+          at: serverTimestamp(),
+        };
+        tx.set(history, {
+          ...author,
+          summary: summary.slice(0, 200),
+          count: parts.length,
+          storyIds: delta.stories.map((c) => c.id).slice(0, 500),
+          content: parts[0],
+        });
+        for (let i = 1; i < parts.length; i++)
+          tx.set(doc(parent, 'historyParts', history.id + '_' + i), { ...author, content: parts[i] });
+      }
+      return { timeline: saved, revision: cardsOnly ? expected : next };
     });
+    if (cardsOnly) {
+      // This is a lower bound for the next consistent listener snapshot, NOT
+      // the acknowledged revision. Other cards may have changed concurrently.
+      const fence = await getDocFromServer(parent).catch(() => null);
+      return { ...result, minimumRevision: fence?.exists() ? revision(fence.data()) : expected + 1 };
+    }
+    return result;
   } catch (error) {
     // Rules can reject the stale revision before the SDK retries a transaction.
     if (error instanceof Error && 'code' in error && error.code === 'permission-denied') {
@@ -197,7 +291,8 @@ export function watchEditorRole(db: Firestore, id: string, uid: string, notify: 
     parent,
     { includeMetadataChanges: true },
     (snap) => {
-      enabled = !snap.metadata.fromCache && snap.data()?.groupEditEnabled === true;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      enabled = snap.data()?.groupEditEnabled === true;
       emit();
     },
     () => {
@@ -209,7 +304,8 @@ export function watchEditorRole(db: Firestore, id: string, uid: string, notify: 
     doc(parent, 'editors', uid),
     { includeMetadataChanges: true },
     (snap) => {
-      member = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites && snap.data()?.role === 'editor';
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      member = snap.data()?.role === 'editor';
       emit();
     },
     () => {

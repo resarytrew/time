@@ -1,5 +1,16 @@
+import { equal } from '../../application/timeline/merge';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CalendarPlus, Check, ChevronDown, ChevronRight, Pencil, Plus, Scan, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Scan,
+  Trash2,
+} from 'lucide-react';
 import { ProcessIcon } from '../ProcessIcon';
 import type { HistoricalProcess, Story, TimelineData } from '../../types/timeline';
 import { dateToDecimalYear, yearDate } from '../../domain/time/calendar';
@@ -49,15 +60,25 @@ export function ProcessesTab({
   const [draft, setDraft] = useState<HistoricalProcess | null>(
     () => processes.find((p) => p.id === editProcessId) ?? (processes.length ? null : blankProcess(timeline)),
   );
-  // A move (or undo) on the board must not be overwritten by an already open form.
-  const currentCategory = processes.find((p) => p.id === draft?.id)?.categoryId;
+  const current = processes.find((p) => p.id === draft?.id);
+  const currentCategory = current?.categoryId;
+  const [baseline, setBaseline] = useState(current);
+  const [disputed, setDisputed] = useState(false);
   useEffect(() => {
-    if (currentCategory !== undefined) {
-      setDraft((prev) =>
-        prev && prev.categoryId !== currentCategory ? { ...prev, categoryId: currentCategory } : prev,
-      );
+    if (!baseline || equal(current, baseline)) return;
+    if (!current || !draft) {
+      setDisputed(true);
+      return;
     }
-  }, [currentCategory]);
+    const merged = { ...draft };
+    for (const field of Object.keys(current) as (keyof HistoricalProcess)[]) {
+      if (equal(current[field], baseline[field])) continue;
+      if (!equal(draft[field], baseline[field]) && !equal(draft[field], current[field])) setDisputed(true);
+      else Object.assign(merged, { [field]: current[field] });
+    }
+    setDraft(merged);
+    setBaseline(current);
+  }, [current, baseline]);
   const [open, setOpen] = useState<string[]>(() => processes.slice(0, 1).map((p) => p.id));
   const [highlight, setHighlight] = useState<string | null>(null);
   const tree = useRef<HTMLElement>(null);
@@ -70,6 +91,8 @@ export function ProcessesTab({
   const [attempted, setAttempted] = useState(false);
   function changeForm(p: HistoricalProcess | null) {
     setDraft(p);
+    setDisputed(false);
+    setBaseline(processes.find((item) => item.id === p?.id));
     setConfirm(false);
     setAttempted(false);
   }
@@ -79,7 +102,8 @@ export function ProcessesTab({
     const issue =
       processIssue(draft, stories) ??
       (!canEditMeta &&
-      (dateToDecimalYear(draft.startDate) < timeline.startYear || dateToDecimalYear(draft.endDate) > timeline.endYear)
+      (dateToDecimalYear(draft.startDate) < timeline.startYear ||
+        dateToDecimalYear(draft.endDate) > timeline.endYear)
         ? 'Расширить границы шкалы может только владелец.'
         : null);
     return (
@@ -87,7 +111,7 @@ export function ProcessesTab({
         className="process-editor"
         onSubmit={(e) => {
           e.preventDefault();
-          if (issue) {
+          if (issue || disputed) {
             setAttempted(true);
             return;
           }
@@ -100,6 +124,23 @@ export function ProcessesTab({
         <button type="button" className="proc-back" onClick={() => changeForm(null)}>
           <ArrowLeft size={15} /> Моя временная шкала
         </button>
+        {disputed && (
+          <div className="proc-error" role="alert">
+            <p>{current ? 'Этот процесс изменён другим участником.' : 'Процесс удалён другим участником.'}</p>
+            <button type="button" onClick={() => changeForm(current ?? null)}>
+              Принять из облака
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBaseline(current);
+                setDisputed(false);
+              }}
+            >
+              Оставить мой черновик
+            </button>
+          </div>
+        )}
         <h3>{existing ? 'Изменить процесс' : 'Новый процесс'}</h3>
         <label className="proc-field">
           Название процесса
@@ -222,10 +263,18 @@ export function ProcessesTab({
                     <i style={{ background: category?.color }} />
                     {category?.title || 'Без категории'}
                   </span>
-                  <button aria-label={'Приблизить ' + p.title} title="Приблизить" onClick={() => onFocusProcess(p)}>
+                  <button
+                    aria-label={'Приблизить ' + p.title}
+                    title="Приблизить"
+                    onClick={() => onFocusProcess(p)}
+                  >
                     <Scan size={16} />
                   </button>
-                  <button aria-label={'Изменить ' + p.title} title="Изменить процесс" onClick={() => changeForm(p)}>
+                  <button
+                    aria-label={'Изменить ' + p.title}
+                    title="Изменить процесс"
+                    onClick={() => changeForm(p)}
+                  >
                     <Pencil size={15} />
                   </button>
                 </div>
