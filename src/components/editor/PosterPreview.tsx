@@ -16,6 +16,8 @@ import {
 import { EditorialEditor } from './EditorialEditor';
 import type { EditorialStyle } from '../../utils/editorialLayout';
 import type { TimelineData } from '../../types/timeline';
+// Load the renderer with the lazy editor. A later Pages deploy can remove old hashed chunks.
+import { renderPoster } from '../../utils/exportPoster';
 import type { MagazineEdits, PosterEdits, PosterStyle } from '../../utils/posterLayout';
 import { ChronologyEditor } from './ChronologyEditor';
 import type { PhotoSources } from './PosterPhotoPicker';
@@ -109,7 +111,6 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
     setZoom(false);
     async function prepare() {
       try {
-        const { renderPoster } = await import('../../utils/exportPoster');
         const { blob, ...details } = await renderPoster(timeline, style, signal, settings);
         if (signal.aborted) return;
         setPreview({ url: URL.createObjectURL(blob), ...details, edits: settings });
