@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { loadTimeline, commitTimeline, watchEditorRole } from '../src/infrastructure/firebase/timelineRepository';
 import { createBlankTimeline, createDemoTimeline } from '../src/data/demoTimeline';
+import { storyDrop } from '../src/features/timeline-explorer/boardDrop';
 import { moveProcess, removeProcess } from '../src/domain/timeline/processes';
 import { watchTimeline } from '../src/infrastructure/firebase/liveTimeline';
 import { emptyLesson } from '../src/features/timeline-sharing/lesson';
@@ -225,6 +226,42 @@ test('owner can move a process and update all linked events with precise dates',
   assert.equal(read?.timeline.stories.length, 6);
   assert.ok(read?.timeline.stories.every((s) => s.categoryId === target));
   assert.ok(read?.timeline.stories.every((s) => s.processId === 'process' && s.title === 'Новое название'));
+});
+
+test('linking, reparenting and detaching one story persists without changing either process', async () => {
+  const owner = db('owner');
+  const t = sample(1);
+  const startDate = { year: 1709, era: 'AD' as const };
+  t.stories[0] = { ...t.stories[0], startDate, endDate: null };
+  t.processes = ['first', 'second'].map((id, i) => ({
+    id,
+    title: id,
+    description: '',
+    categoryId: i ? t.categories[0].id : '',
+    startDate,
+    endDate: startDate,
+  }));
+  let saved = await commitTimeline(owner, t, [], actor('owner'), false, null);
+  for (const target of [...t.processes, undefined]) {
+    const current = saved.timeline;
+    const { story } = storyDrop(current.stories[0], target?.categoryId ?? '', target, 15, 50);
+    saved = await commitTimeline(
+      owner,
+      { ...current, stories: [story] },
+      current.stories,
+      actor('owner'),
+      false,
+      saved.revision,
+      current.processes,
+    );
+    const read = (await loadTimeline(owner, t.id))!.timeline;
+    assert.deepEqual(read.processes, t.processes);
+    assert.equal(read.stories.length, 1);
+    assert.equal(read.stories[0].id, story.id);
+    assert.equal(read.stories[0].processId, target?.id);
+    assert.equal(read.stories[0].categoryId, story.categoryId);
+    assert.deepEqual(read.stories[0].startDate, startDate);
+  }
 });
 
 test('multiple overlapping processes retain independent story links in a single save', async () => {

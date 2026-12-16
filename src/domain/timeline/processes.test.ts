@@ -5,6 +5,7 @@ import { decodeTimeline } from '../../infrastructure/validation/timelineSchema';
 import { sanitizeImportedTimeline } from '../../features/timeline-import-export/importTimeline';
 import { timeViewport } from '../time/TimeViewport';
 import { yearDate } from '../time/calendar';
+import { storyDrop } from '../../features/timeline-explorer/boardDrop';
 import { processGeometry, processCards } from '../../features/timeline-explorer/processGeometry';
 import { addTimelineStories, changeCategories, createStory, updateTimelineStory } from './timelineOperations';
 import { containsStory, moveProcess, removeProcess, upsertProcess } from './processes';
@@ -89,6 +90,38 @@ test('linking and reparenting from forms inherit the category of the target proc
   assert.equal(switched.stories[1].categoryId, '');
   assert.equal(switched.stories[1].sortKey, standalone.sortKey);
   assert.equal(addTimelineStories(timeline, [{ ...standalone, processId: war.id }]).stories[0].categoryId, war.categoryId);
+});
+
+test('dropping on a band changes membership, never dates, even across lanes', () => {
+  const event = { ...standalone, endDate: yearDate(1714) };
+  const attached = storyDrop(event, war.categoryId, war, 90, 100);
+  assert.equal(attached.action, 'attach');
+  assert.deepEqual(attached.story, { ...event, categoryId: war.categoryId, processId: war.id });
+  const target = { ...other, categoryId: '' };
+  const moved = storyDrop(attached.story, '', target, -100, 1);
+  assert.equal(moved.action, 'attach');
+  assert.deepEqual(moved.story, { ...event, processId: other.id });
+  const detached = storyDrop(moved.story, '', undefined, -20, 1);
+  assert.equal(detached.action, 'detach');
+  assert.deepEqual(detached.story, event);
+  assert.equal(storyDrop(moved.story, war.categoryId, undefined, 75, 100).story.categoryId, war.categoryId);
+  assert.equal(storyDrop(event, '', undefined, 5, 100).story.startDate.year, 1714);
+});
+
+test('same process, invalid ranges and drops outside the board keep the original story', () => {
+  const interval = { ...child, endDate: yearDate(1715) };
+  for (const [result, action] of [
+    [storyDrop(interval, war.categoryId, war, 40, 100), 'same'],
+    [storyDrop(interval, other.categoryId, other, -1, 100), 'outside'],
+    [storyDrop(interval, undefined, undefined, 40, 100), 'cancel'],
+  ] as const) {
+    assert.equal(result.action, action);
+    assert.equal(result.story, interval);
+  }
+  assert.equal(
+    storyDrop({ ...standalone, startDate: yearDate(1700) }, other.categoryId, other, 1, 100).action,
+    'outside',
+  );
 });
 
 test('old projects, local storage and JSON roundtrip, missing and invalid references', () => {

@@ -6,7 +6,8 @@ import { formatTimelineDate, processDates } from './dateUtils';
 import { getPrimaryImage } from './mediaUtils';
 import { demoPoster } from '../data/demoPoster';
 
-export type PosterStyle = 'classic' | 'magazine' | 'chronology';
+import type { EditorialStyle, EditorialEdits } from './editorialLayout';
+export type PosterStyle = 'classic' | 'magazine' | 'chronology' | EditorialStyle;
 export type PhotoSlot = 'cover' | number;
 export interface MagazineEdits {
   titles?: Record<number, string>;
@@ -14,6 +15,7 @@ export interface MagazineEdits {
   images?: Partial<Record<PhotoSlot, string | null>>;
 }
 export interface PosterEdits extends MagazineEdits {
+  editorial?: EditorialEdits;
   eventImages?: ReadonlyMap<string, string>;
 }
 export const posterWidth = 1600;

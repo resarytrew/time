@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronRight, Pencil, Plus, Scan, X } from 'lucide-react';
 import { ProcessIcon } from '../../components/ProcessIcon';
 import type { HistoricalProcess, Story, TimelineData } from '../../types/timeline';
@@ -7,7 +7,8 @@ import { dateToDecimalYear } from '../../domain/time/calendar';
 import { processEnd } from '../../domain/timeline/processes';
 import { formatDateRange, processDates } from '../../utils/dateUtils';
 import { getPrimaryImage } from '../../utils/mediaUtils';
-import type { useProcessDrag } from './useProcessDrag';
+import type { useBoardDrag } from './useBoardDrag';
+import type { storyDrop } from './boardDrop';
 import { processCards, processGeometry } from './processGeometry';
 
 type ProcessAction = (p: HistoricalProcess) => void;
@@ -28,7 +29,13 @@ export interface ProcessTrackProps extends Actions {
   compact?: boolean;
   collapsed: string[];
   setCollapsed: (ids: string[]) => void;
-  dragHandle?: ReturnType<typeof useProcessDrag>['handle'];
+  requestedDetail: string | null;
+  setRequestedDetail: (id: string) => void;
+  dragHandle?: ReturnType<typeof useBoardDrag>['handle'];
+  storyHandle?: ReturnType<typeof useBoardDrag>['handle'];
+  movingStoryId?: string;
+  targetId?: string;
+  dropAction?: ReturnType<typeof storyDrop>['action'];
   draggingId?: string;
 }
 
@@ -45,10 +52,15 @@ export function ProcessTracks({
   compact,
   collapsed,
   setCollapsed,
+  requestedDetail,
+  setRequestedDetail,
   dragHandle,
+  storyHandle,
+  movingStoryId,
+  targetId,
+  dropAction,
   draggingId,
 }: ProcessTrackProps) {
-  const [requestedDetail, setRequestedDetail] = useState<string | null>(null);
   return [...processes]
     .sort((a, b) => dateToDecimalYear(a.startDate) - dateToDecimalYear(b.startDate))
     .map((p) => {
@@ -75,6 +87,7 @@ export function ProcessTracks({
           key={p.id}
           data-process-id={p.id}
           data-dragging={draggingId === p.id}
+          data-drop={targetId === p.id ? dropAction : undefined}
           className="process-track"
           aria-label={p.title}
           data-expanded={expanded}
@@ -100,9 +113,11 @@ export function ProcessTracks({
             <button
               className="proc-title"
               data-movable={!!dragHandle}
-              {...dragHandle?.(p)}
+              {...dragHandle?.({ kind: 'process', process: p })}
               onClick={() => open(p)}
-              title={p.title + ' · ' + dates + (dragHandle ? ' · Перетащите в другую категорию вместе с событиями' : '')}
+              title={
+                p.title + ' · ' + dates + (dragHandle ? ' · Перетащите в другую категорию вместе с событиями' : '')
+              }
               aria-label={'Открыть процесс ' + p.title}
             >
               {box > 400 && <ProcessIcon size={19} />}
@@ -145,6 +160,7 @@ export function ProcessTracks({
                       <div
                         key={story.id}
                         data-id={story.id}
+                        data-dragging={story.id === movingStoryId}
                         data-selected={story.id === selected}
                         data-story-card="true"
                       >
@@ -152,14 +168,22 @@ export function ProcessTracks({
                           <path d={`M${pin} 0 C${pin} 11 ${anchor} 6 ${anchor} 17`} />
                         </svg>
                         <i className="proc-dot" style={{ left: anchor }} />
-                        <article className="proc-card" style={{ left: x, width: size }}>
+                        <article className="proc-card" style={{ marginLeft: x, width: size }}>
                           <button
                             className="proc-read"
-                            title={date + ' · ' + story.title}
+                            data-movable={!!storyHandle}
+                            {...storyHandle?.({ kind: 'story', story })}
+                            title={
+                              date +
+                              ' · ' +
+                              story.title +
+                              (storyHandle ? ' · Перетащите в другой процесс или на дорожку' : '')
+                            }
                             onClick={() => onOpenStory(story)}
                           >
-                            {image && size >= 180 && (
+                            {image && size >= 220 && (
                               <img
+                                draggable={false}
                                 src={image.url}
                                 loading="lazy"
                                 alt=""
@@ -171,7 +195,7 @@ export function ProcessTracks({
                             )}
                             <span>
                               <time>{date}</time>
-                              <strong>{story.title}</strong>
+                              <strong>{story.title || 'Без названия'}</strong>
                             </span>
                           </button>
                           {onEditStory && (

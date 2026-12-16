@@ -73,7 +73,10 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
   } = tools;
   // Keep the process disclosure state when a track is reparented to another lane.
   const [collapsedProcesses, setCollapsedProcesses] = useState<string[]>([]);
+  const [requestedDetail, setRequestedDetail] = useState<string | null>(null);
   const processTracks = {
+    requestedDetail,
+    setRequestedDetail,
     collapsed: collapsedProcesses,
     setCollapsed: setCollapsedProcesses,
     processes: filters.filteredProcesses,

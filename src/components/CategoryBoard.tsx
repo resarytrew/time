@@ -7,14 +7,15 @@ import {
   formatTimelineDate,
   formatDecimalYearIndicator,
 } from '../utils/dateUtils';
-import { useProcessDrag } from '../features/timeline-explorer/useProcessDrag';
+import { useBoardDrag } from '../features/timeline-explorer/useBoardDrag';
+import { storyDrop, type BoardDrag } from '../features/timeline-explorer/boardDrop';
 import { ProcessTracks, type ProcessTrackProps } from '../features/timeline-explorer/ProcessTracks';
 import { boardGeometry, layoutLane } from '../features/timeline-explorer/boardGeometry';
 import { dateToDecimalYear } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
 import { timeAt, type TimeViewport } from '../domain/time/TimeViewport';
 
-import { cursorDate, shiftStory } from '../utils/boardLayout';
+import { cursorDate } from '../utils/boardLayout';
 
 interface Props {
   timeline: TimelineData;
@@ -60,24 +61,9 @@ export function CategoryBoard({
   onRename,
 }: Props) {
   const [collapsed, setCollapsed] = useState<string[]>([]);
-  const processDrag = useProcessDrag(
-    onMoveProcess &&
-      ((id, categoryId) => {
-        onMoveProcess(id, categoryId);
-        setCollapsed((ids) => ids.filter((lane) => lane !== categoryId));
-        requestAnimationFrame(() => {
-          board.current
-            ?.querySelector('[data-process-id="' + CSS.escape(id) + '"] .proc-title')
-            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        });
-      }),
-  );
-  const moving = processDrag.preview;
   const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
   const [hover, setHover] = useState<number | null>(null);
-  const [ghost, setGhost] = useState<{ story: Story; x: number; y: number; overLane: boolean } | null>(null);
-  const drag = useRef<{ story: Story; x: number; y: number; moved: boolean } | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const held = useRef(false);
   const timer = useRef<number | undefined>(undefined);
@@ -112,7 +98,75 @@ export function CategoryBoard({
   ) {
     lanes.push({ id: '', title: 'Без категории', color: '#9fb2c9' });
   }
-  const destination = moving && lanes.find((l) => l.id === moving.categoryId && l.id !== moving.process.categoryId);
+  function resolveStory(drag: BoardDrag) {
+    if (drag.item.kind !== 'story') return;
+    const target = processTracks.processes.find((p) => p.id === drag.processId);
+    if (drag.processId && !target) return;
+    const result = storyDrop(drag.item.story, drag.categoryId, target, drag.dx / viewport.scale, span);
+    return { ...result, target, x: drag.x, y: drag.y };
+  }
+
+  function drop(drag: BoardDrag) {
+    const { item, categoryId } = drag;
+    if (categoryId === undefined) return;
+    let selector: string;
+    if (item.kind === 'process') {
+      if (!onMoveProcess || categoryId === item.process.categoryId) return;
+      onMoveProcess(item.process.id, categoryId);
+      selector = '[data-process-id="' + CSS.escape(item.process.id) + '"] .proc-title';
+    } else {
+      const result = resolveStory(drag);
+      if (!onMove || !result || result.action === 'outside' || result.action === 'same' || result.action === 'cancel')
+        return;
+      const { story, target } = result;
+      if (
+        result.action === 'move' &&
+        story.sortKey === item.story.sortKey &&
+        story.categoryId === item.story.categoryId
+      )
+        return;
+      onMove(story);
+      if (target) {
+        processTracks.setCollapsed(processTracks.collapsed.filter((id) => id !== target.id));
+        processTracks.setRequestedDetail(target.id);
+      } else if (story.groupName && categoryId === item.story.categoryId) {
+        setClosedGroups((ids) => ids.filter((id) => id !== JSON.stringify([categoryId, story.groupName])));
+      }
+      selector = '[data-story-card][data-id="' + CSS.escape(story.id) + '"]';
+    }
+    setCollapsed((ids) => ids.filter((id) => id !== categoryId));
+    requestAnimationFrame(() => {
+      const placed = board.current?.querySelector(selector);
+      placed?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (item.kind === 'story' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const card = placed?.querySelector('.proc-card') ?? placed;
+        card?.animate(
+          [
+            { outline: '2px solid #e1ccff', outlineOffset: '2px' },
+            { outline: '2px solid transparent', outlineOffset: '6px' },
+          ],
+          { duration: 600, easing: 'ease-out' },
+        );
+      }
+    });
+  }
+
+  const drag = useBoardDrag(onMove || onMoveProcess ? drop : undefined);
+  const preview = drag.preview;
+  const moving = preview?.item.kind === 'process' ? { ...preview, process: preview.item.process } : null;
+  const ghost = preview && resolveStory(preview);
+  const destination = lanes.find(
+    (l) => l.id === preview?.categoryId && l.id !== moving?.process.categoryId && !ghost?.target,
+  );
+  const laneDrop = ghost && (ghost.action === 'move' || ghost.action === 'detach');
+  const dropLabel = ghost && {
+    cancel: 'Отпустите для отмены',
+    same: 'Уже в этом процессе',
+    outside: 'Даты за пределами процесса',
+    attach: 'В процесс · ' + ghost.target?.title,
+    detach: 'Из процесса → ' + destination?.title,
+    move: destination?.title,
+  }[ghost.action];
   useEffect(() => {
     if (!selected) return;
     const card = board.current?.querySelector<HTMLElement>('[data-selected="true"]');
@@ -136,6 +190,7 @@ export function CategoryBoard({
       data-spacious={spacious}
       data-category-board
       data-moving-process={!!moving}
+      data-moving-story={!!ghost}
       ref={board}
       style={
         {
@@ -216,7 +271,7 @@ export function CategoryBoard({
           </span>
         </div>
       )}
-      <div className="board-scroll lenta-scroll" ref={processDrag.scroll} onScroll={processDrag.onScroll}>
+      <div className="board-scroll lenta-scroll" ref={drag.scroll} onScroll={drag.onScroll}>
         {!lanes.length && <p className="category-empty">Включите хотя бы одну категорию в фильтрах.</p>}
         {lanes.map((category) => {
           const laneProcesses = processTracks.processes.filter((p) => p.categoryId === category.id);
@@ -242,9 +297,7 @@ export function CategoryBoard({
               className="category-lane"
               data-lane={category.id}
               data-folded={folded}
-              data-target={
-                moving ? destination?.id === category.id : ghost?.overLane && ghost.story.categoryId === category.id
-              }
+              data-target={destination?.id === category.id}
               style={{ '--lane': category.color } as React.CSSProperties}
             >
               <h2>
@@ -278,7 +331,7 @@ export function CategoryBoard({
                     onCreate(timeAt(viewport, pos), category.id, span);
                   }}
                 >
-                  {ghost?.overLane && ghost.story.categoryId === category.id && (
+                  {laneDrop && ghost.story.categoryId === category.id && (
                     <i className="drop-guide" style={{ left: clamp(x(ghost.story.sortKey), 0, track) }} />
                   )}
                   {columns.map(
@@ -291,7 +344,11 @@ export function CategoryBoard({
                   <ProcessTracks
                     {...processTracks}
                     processes={laneProcesses}
-                    dragHandle={processDrag.handle}
+                    dragHandle={onMoveProcess ? drag.handle : undefined}
+                    storyHandle={onMove ? drag.handle : undefined}
+                    movingStoryId={ghost?.story.id}
+                    targetId={ghost?.target?.id}
+                    dropAction={ghost?.action}
                     draggingId={moving?.process.id}
                   />
                   {!!groups.length && (
@@ -396,24 +453,19 @@ export function CategoryBoard({
                                     className="card-open"
                                     title={date + ' · ' + story.title}
                                     aria-label={story.title + ', ' + date}
-                                    onPointerDown={(e) => {
-                                      drag.current = null;
+                                    {...(onMove && drag.handle?.({ kind: 'story', story }))}
+                                    onPointerDownCapture={(e) => {
                                       held.current = false;
-                                      if (!onMove || e.button) return;
-                                      if (e.pointerType === 'touch') {
-                                        cancelHold();
-                                        const { clientX, clientY } = e;
-                                        touchOrigin.current = { x: clientX, y: clientY };
-                                        timer.current = window.setTimeout(() => {
-                                          held.current = true;
-                                          onWheelMenu?.(story, clientX, clientY);
-                                        }, 480);
-                                        return;
-                                      }
-                                      drag.current = { story, x: e.clientX, y: e.clientY, moved: false };
-                                      e.currentTarget.setPointerCapture(e.pointerId);
+                                      if (!onMove || e.button || e.pointerType !== 'touch') return;
+                                      cancelHold();
+                                      const { clientX, clientY } = e;
+                                      touchOrigin.current = { x: clientX, y: clientY };
+                                      timer.current = window.setTimeout(() => {
+                                        held.current = true;
+                                        onWheelMenu?.(story, clientX, clientY);
+                                      }, 480);
                                     }}
-                                    onPointerMove={(e) => {
+                                    onPointerMoveCapture={(e) => {
                                       if (
                                         e.pointerType === 'touch' &&
                                         Math.hypot(
@@ -422,46 +474,11 @@ export function CategoryBoard({
                                         ) > 8
                                       )
                                         cancelHold();
-                                      const d = drag.current;
-                                      if (
-                                        !d ||
-                                        d.story.id !== story.id ||
-                                        !e.buttons ||
-                                        (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6)
-                                      )
-                                        return;
-                                      d.moved = true;
-                                      const lane = document
-                                        .elementFromPoint(e.clientX, e.clientY)
-                                        ?.closest<HTMLElement>('[data-lane]');
-                                      const moved = shiftStory(
-                                        story,
-                                        (e.clientX - d.x) / viewport.scale,
-                                        lane?.dataset.lane ?? story.categoryId,
-                                        span,
-                                      );
-                                      setGhost({ story: moved, x: e.clientX, y: e.clientY, overLane: !!lane });
                                     }}
-                                    onPointerUp={(e) => {
-                                      cancelHold();
-                                      if (
-                                        ghost &&
-                                        drag.current?.moved &&
-                                        document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-lane]') &&
-                                        (ghost.story.sortKey !== story.sortKey ||
-                                          ghost.story.categoryId !== story.categoryId)
-                                      )
-                                        onMove?.(ghost.story);
-                                      setGhost(null);
-                                    }}
-                                    onPointerCancel={() => {
-                                      cancelHold();
-                                      drag.current = null;
-                                      setGhost(null);
-                                    }}
+                                    onPointerUpCapture={cancelHold}
+                                    onPointerCancelCapture={cancelHold}
                                     onClick={(e) => {
-                                      if ((!held.current && !drag.current?.moved) || !e.detail) onOpen(story);
-                                      drag.current = null;
+                                      if (!held.current || !e.detail) onOpen(story);
                                     }}
                                   >
                                     {image && !broken[image.url] && (
@@ -548,21 +565,23 @@ export function CategoryBoard({
       )}
       {ghost && (
         <div
-          className="drag-label"
+          className="drag-label story-drag-label"
+          data-action={ghost.action}
           style={{
-            left: Math.min(ghost.x + 14, window.innerWidth - 238),
-            top: Math.max(8, ghost.y - 74),
-            borderLeftColor: lanes.find((l) => l.id === ghost.story.categoryId)?.color,
+            left: clamp(ghost.x + 14, 8, window.innerWidth - 352),
+            top: Math.max(8, ghost.y - 98),
+            borderLeftColor: ghost.target ? undefined : destination?.color,
           }}
         >
           <strong>{ghost.story.title}</strong>
-          {ghost.overLane ? (
-            <>
-              {formatTimelineDate(ghost.story.startDate, span <= 25 ? 'auto' : 'yyyy')} ·{' '}
-              {lanes.find((l) => l.id === ghost.story.categoryId)?.title}
-            </>
-          ) : (
-            'Отпустите для отмены'
+          <span>{dropLabel}</span>
+          {ghost.action !== 'cancel' && (
+            <time>
+              {formatDateRange(ghost.story.startDate, ghost.story.endDate)}
+              {ghost.action === 'outside' &&
+                ghost.target &&
+                ' · ' + formatDateRange(ghost.target.startDate, ghost.target.endDate)}
+            </time>
           )}
         </div>
       )}

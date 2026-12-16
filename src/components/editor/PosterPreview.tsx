@@ -1,6 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, GalleryHorizontal, LoaderCircle, Maximize, Newspaper, Milestone, X, ZoomIn } from 'lucide-react';
+import {
+  BookOpen,
+  Download,
+  GalleryHorizontal,
+  Images,
+  LoaderCircle,
+  Maximize,
+  Newspaper,
+  Milestone,
+  Orbit,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import { EditorialEditor } from './EditorialEditor';
+import type { EditorialStyle } from '../../utils/editorialLayout';
 import type { TimelineData } from '../../types/timeline';
 import type { MagazineEdits, PosterEdits, PosterStyle } from '../../utils/posterLayout';
 import { ChronologyEditor } from './ChronologyEditor';
@@ -12,6 +26,9 @@ const templates = [
   { id: 'classic', label: 'Классическая лента', Icon: GalleryHorizontal },
   { id: 'magazine', label: 'Фотоплакат', Icon: Newspaper },
   { id: 'chronology', label: 'Хронологическая шкала', Icon: Milestone },
+  { id: 'exhibition', label: 'Выставка', Icon: Images },
+  { id: 'orbit', label: 'Орбита', Icon: Orbit },
+  { id: 'atlas', label: 'Исторический атлас', Icon: BookOpen },
 ] as const;
 
 type Preview = { url: string; width: number; height: number; skipped: number; edits?: PosterEdits };
@@ -30,8 +47,19 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
   const [chronology, setChronology] = useState<{ eventImages: ReadonlyMap<string, string> }>({
     eventImages: new Map(),
   });
-  const settings: PosterEdits | undefined =
-    style === 'magazine' ? edits : style === 'chronology' ? chronology : undefined;
+  const [custom, setCustom] = useState<Record<EditorialStyle, PosterEdits>>({
+    exhibition: { editorial: {} },
+    orbit: { editorial: {} },
+    atlas: { editorial: {} },
+  });
+  const editorial = style === 'exhibition' || style === 'orbit' || style === 'atlas' ? style : undefined;
+  const settings: PosterEdits | undefined = editorial
+    ? custom[editorial]
+    : style === 'magazine'
+      ? edits
+      : style === 'chronology'
+        ? chronology
+        : undefined;
   const sources: PhotoSources = {
     timeline,
     uploads: uploads.current,
@@ -72,7 +100,10 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const typing = settings && previous.current && settings.titles !== previous.current.titles;
+    const typing =
+      settings &&
+      previous.current &&
+      (settings.titles !== previous.current.titles || (settings.editorial && previous.current.editorial));
     previous.current = settings;
     setError('');
     setZoom(false);
@@ -165,6 +196,15 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
           )}
         </div>
         {style === 'magazine' && <MagazineEditor {...sources} edits={edits} onChange={setEdits} />}
+        {editorial && (
+          <EditorialEditor
+            key={editorial}
+            {...sources}
+            style={editorial}
+            edits={custom[editorial].editorial!}
+            onChange={(value) => setCustom((prev) => ({ ...prev, [editorial]: { editorial: value } }))}
+          />
+        )}
         {style === 'chronology' && timeline.stories.length > 0 && (
           <ChronologyEditor
             {...sources}
@@ -201,7 +241,11 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
           </>
         )}
         {!pending && preview ? (
-          <a className="poster-save" download={(timeline.title || 'Лента') + ' — ' + name + '.png'} href={preview.url}>
+          <a
+            className="poster-save"
+            download={(timeline.title || 'Лента') + ' — ' + name + '.png'}
+            href={preview.url}
+          >
             <Download size={18} />
             Скачать PNG
           </a>

@@ -58,6 +58,7 @@
   font-weight: 750;
 }
 .poster-options {
+  flex-wrap: wrap;
   background: #10151b;
   padding: 4px;
   border-radius: 10px;
@@ -79,6 +80,16 @@
 .poster-preview .poster-close {
   padding: 0;
   width: 38px;
+}
+@media (max-width: 1330px) {
+  .poster-bar .poster-options {
+    order: 3;
+    width: 100%;
+  }
+  .poster-options button {
+    flex: auto;
+    padding: 0 7px;
+  }
 }
 .poster-stage {
   display: flex;
@@ -464,4 +475,74 @@
   .poster-options button:last-child {
     flex: 1.28;
   }
+}
+
+.editorial-edit .editorial-field {
+  display: block;
+  color: #c7d0de;
+  font-size: 12px;
+  font-weight: 650;
+  margin-bottom: 12px;
+}
+.editorial-field :is(input, textarea),
+.editorial-check select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 8px;
+  border: 1px solid #404957;
+  border-radius: 7px;
+  background: #0f151c;
+  color: #f3f6fa;
+  font-size: 13px;
+  font-weight: 550;
+  resize: vertical;
+}
+.editorial-field :is(input, textarea):focus {
+  outline: 2px solid #ff9185;
+}
+.editorial-edit .poster-chapter {
+  margin-top: 5px;
+  margin-bottom: 8px;
+}
+.editorial-edit .poster-chapter label {
+  margin: 0;
+}
+.editorial-edit .poster-choices button {
+  padding: 0 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.editorial-edit .poster-choices button:last-child {
+  flex: auto;
+}
+.editorial-edit h3 {
+  margin-top: 18px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.editorial-section {
+  border-top: 1px solid #38404c;
+  padding: 9px 0;
+}
+.editorial-section .editorial-field:last-child {
+  margin-bottom: 3px;
+}
+.editorial-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.editorial-check input {
+  accent-color: #e96e57;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.editorial-check select {
+  margin: 0 0 0 auto;
+  width: auto;
 }

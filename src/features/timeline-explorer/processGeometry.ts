@@ -20,12 +20,16 @@ export function processGeometry(process: HistoricalProcess, view: TimeViewport) 
 
 export function processCards(stories: Story[], start: number, end: number, width: number) {
   if (!stories.length) return [];
+  // Keep short captions on a single rail when possible. Longer text and
+  // precise dates get enough room to wrap without squeezing the year.
+  const brief = stories.every((s) => s.title.length <= 24 && !s.startDate.month && !s.endDate && !s.media.length);
+  const minCard = brief ? 134 : 182;
   const gap = 10,
-    inset = 11;
+    inset = 12;
   const room = width - 2 * inset;
-  const capacity = Math.max(1, Math.floor((room + gap) / (134 + gap)));
+  const capacity = Math.max(1, Math.floor((room + gap) / (minCard + gap)));
   const rows = Math.ceil(stories.length / capacity);
-  const size = Math.min(214, (room + gap) / Math.ceil(stories.length / rows) - gap);
+  const size = Math.min(240, (room + gap) / Math.ceil(stories.length / rows) - gap);
   // Distribute neighbouring dates over rows to keep stems close to the date pins.
   const batches: Story[][] = Array.from({ length: rows }, () => []);
   [...stories].sort((a, b) => a.sortKey - b.sortKey).forEach((story, i) => batches[i % rows].push(story));

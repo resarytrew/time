@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import type { HistoricalProcess } from '../../types/timeline';
+import type { BoardDrag, BoardItem } from './boardDrop';
 
-interface DragPoint {
-  process: HistoricalProcess;
-  x: number;
-  y: number;
-}
 interface Gesture {
   x: number;
   y: number;
@@ -13,15 +8,20 @@ interface Gesture {
   moved: boolean;
 }
 
-export function useProcessDrag(onDrop?: (id: string, categoryId: string) => void) {
+export function useBoardDrag(onDrop?: (drop: BoardDrag) => void) {
   const scroll = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const suppressClick = useRef(false);
-  const [preview, setPreview] = useState<(DragPoint & { categoryId?: string }) | null>(null);
+  const [preview, setPreview] = useState<BoardDrag | null>(null);
 
-  function laneAt(x: number, y: number) {
-    const lane = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-lane]');
-    return lane && scroll.current?.contains(lane) ? lane.dataset.lane : undefined;
+  function targetAt(x: number, y: number) {
+    const hit = document.elementFromPoint(x, y);
+    const lane = hit?.closest<HTMLElement>('[data-lane]');
+    const inside = lane && scroll.current?.contains(lane);
+    return {
+      categoryId: inside ? lane.dataset.lane : undefined,
+      processId: inside ? hit?.closest<HTMLElement>('[data-process-id]')?.dataset.processId : undefined,
+    };
   }
 
   function cancel() {
@@ -54,8 +54,9 @@ export function useProcessDrag(onDrop?: (id: string, categoryId: string) => void
   // Both wheel scrolling and edge scrolling can change the lane under a stationary pointer.
   function onScroll() {
     if (!preview) return;
-    const categoryId = laneAt(preview.x, preview.y);
-    if (categoryId !== preview.categoryId) setPreview((prev) => (prev === preview ? { ...prev, categoryId } : prev));
+    const target = targetAt(preview.x, preview.y);
+    if (target.categoryId !== preview.categoryId || target.processId !== preview.processId)
+      setPreview((prev) => (prev === preview ? { ...prev, ...target } : prev));
   }
 
   useEffect(() => {
@@ -77,7 +78,7 @@ export function useProcessDrag(onDrop?: (id: string, categoryId: string) => void
     return () => cancelAnimationFrame(frame);
   }, [preview]);
 
-  function handle(process: HistoricalProcess) {
+  function handle(item: BoardItem) {
     return {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         if (!e.isPrimary || e.button !== 0 || e.pointerType === 'touch') return;
@@ -92,15 +93,15 @@ export function useProcessDrag(onDrop?: (id: string, categoryId: string) => void
         if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 6) return;
         drag.moved = true;
         suppressClick.current = true;
-        setPreview({ process, x, y, categoryId: laneAt(x, y) });
+        setPreview({ item, x, y, dx: x - drag.x, ...targetAt(x, y) });
       },
       onPointerUp(e: PointerEvent<HTMLButtonElement>) {
         const drag = gesture.current;
         if (!drag || drag.pointerId !== e.pointerId) return;
         cancel();
         if (!drag.moved) return;
-        const target = laneAt(e.clientX, e.clientY);
-        if (target !== undefined && target !== process.categoryId) onDrop?.(process.id, target);
+        const { clientX: x, clientY: y } = e;
+        onDrop?.({ item, x, y, dx: x - drag.x, ...targetAt(x, y) });
       },
       onLostPointerCapture: cancel,
       onPointerCancel: cancel,
