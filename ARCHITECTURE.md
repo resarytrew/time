@@ -53,8 +53,16 @@ Google-вход и почта с паролем используют Firebase Au
 firebase deploy --only auth --project ultimate-walker-rlhpf
 ```
 
-Эта команда настраивает **Firebase Authentication**, а не публикует React
-на Tuqo и не развёртывает правила Firestore. Для последних используйте
-`firebase deploy --only firestore:rules --project ultimate-walker-rlhpf`.
+Эта команда настраивает **Firebase Authentication**. Для публикации правил
+Firestore укажите именованную базу из `firebase.json` явно.
+
+```sh
+firebase deploy --only firestore:ai-studio-4a99b60a-0d44-46d4-9a28-aa1de5b7b0c6 --project ultimate-walker-rlhpf
+```
+
+В Firebase CLI 14.6.0 команда с `--only firestore:rules` может завершиться
+успешно, пропустив именованную базу. Проверьте строку `released rules`
+в выводе и откройте облачную ленту для проверки чтения событий и процессов.
+
 Для клиента нужен отдельный деплой обновлённого кода на Tuqo.
 
