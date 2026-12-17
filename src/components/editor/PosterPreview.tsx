@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
+  Columns2,
+  Contrast,
+  Feather,
   Download,
   GalleryHorizontal,
   Images,
@@ -14,6 +17,8 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { EditorialEditor } from './EditorialEditor';
+import { ScaleEditor } from './ScaleEditor';
+import type { ScaleStyle } from '../../utils/scaleLayout';
 import type { EditorialStyle } from '../../utils/editorialLayout';
 import type { TimelineData } from '../../types/timeline';
 // Load the renderer with the lazy editor. A later Pages deploy can remove old hashed chunks.
@@ -31,6 +36,9 @@ const templates = [
   { id: 'exhibition', label: 'Выставка', Icon: Images },
   { id: 'orbit', label: 'Орбита', Icon: Orbit },
   { id: 'atlas', label: 'Исторический атлас', Icon: BookOpen },
+  { id: 'modernism', label: 'Модернизм', Icon: Columns2 },
+  { id: 'contrast', label: 'Контраст', Icon: Contrast },
+  { id: 'engraving', label: 'Гравюра', Icon: Feather },
 ] as const;
 
 type Preview = { url: string; width: number; height: number; skipped: number; edits?: PosterEdits };
@@ -39,7 +47,8 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const focus = useRef({ x: 0.5, y: 0.5 });
-  const [style, setStyle] = useState<PosterStyle>('classic');
+  const onlyPeriods = !timeline.stories.length && !timeline.processes.length;
+  const [style, setStyle] = useState<PosterStyle>(onlyPeriods ? 'modernism' : 'classic');
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState('');
   const [zoom, setZoom] = useState(false);
@@ -49,19 +58,25 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
   const [chronology, setChronology] = useState<{ eventImages: ReadonlyMap<string, string> }>({
     eventImages: new Map(),
   });
-  const [custom, setCustom] = useState<Record<EditorialStyle, PosterEdits>>({
+  const [custom, setCustom] = useState<Record<EditorialStyle | ScaleStyle, PosterEdits>>({
     exhibition: { editorial: {} },
     orbit: { editorial: {} },
     atlas: { editorial: {} },
+    modernism: { scale: { plates: timeline.isDemo } },
+    contrast: { scale: {} },
+    engraving: { scale: {} },
   });
+  const scale = style === 'modernism' || style === 'contrast' || style === 'engraving' ? style : undefined;
   const editorial = style === 'exhibition' || style === 'orbit' || style === 'atlas' ? style : undefined;
-  const settings: PosterEdits | undefined = editorial
-    ? custom[editorial]
-    : style === 'magazine'
-      ? edits
-      : style === 'chronology'
-        ? chronology
-        : undefined;
+  const settings: PosterEdits | undefined = scale
+    ? custom[scale]
+    : editorial
+      ? custom[editorial]
+      : style === 'magazine'
+        ? edits
+        : style === 'chronology'
+          ? chronology
+          : undefined;
   const sources: PhotoSources = {
     timeline,
     uploads: uploads.current,
@@ -105,7 +120,9 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
     const typing =
       settings &&
       previous.current &&
-      (settings.titles !== previous.current.titles || (settings.editorial && previous.current.editorial));
+      (settings.titles !== previous.current.titles ||
+        (settings.editorial && previous.current.editorial) ||
+        (settings.scale && previous.current.scale));
     previous.current = settings;
     setError('');
     setZoom(false);
@@ -147,22 +164,24 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
       <div className="poster-bar">
         <h2 id="poster-title">Предпросмотр PNG</h2>
         <div className="poster-options" role="group" aria-label="Шаблон">
-          {templates.map(({ id, label, Icon }) => (
-            <button
-              type="button"
-              key={id}
-              aria-pressed={style === id}
-              onClick={() => {
-                if (id !== style) {
-                  setPreview(undefined);
-                  setStyle(id);
-                }
-              }}
-            >
-              <Icon size={17} />
-              <span>{label}</span>
-            </button>
-          ))}
+          {templates
+            .filter(({ id }) => !onlyPeriods || id === 'modernism' || id === 'contrast' || id === 'engraving')
+            .map(({ id, label, Icon }) => (
+              <button
+                type="button"
+                key={id}
+                aria-pressed={style === id}
+                onClick={() => {
+                  if (id !== style) {
+                    setPreview(undefined);
+                    setStyle(id);
+                  }
+                }}
+              >
+                <Icon size={17} />
+                <span>{label}</span>
+              </button>
+            ))}
         </div>
         <button type="button" className="poster-close" onClick={onClose} aria-label="Закрыть предпросмотр">
           <X size={21} />
@@ -197,6 +216,15 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
           )}
         </div>
         {style === 'magazine' && <MagazineEditor {...sources} edits={edits} onChange={setEdits} />}
+        {scale && (
+          <ScaleEditor
+            key={scale}
+            {...sources}
+            style={scale}
+            edits={custom[scale].scale!}
+            onChange={(value) => setCustom((prev) => ({ ...prev, [scale]: { scale: value } }))}
+          />
+        )}
         {editorial && (
           <EditorialEditor
             key={editorial}

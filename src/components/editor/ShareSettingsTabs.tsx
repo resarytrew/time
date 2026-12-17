@@ -158,12 +158,12 @@ export const ShareTab: React.FC<ShareTabProps> = ({
       {/* Print, Export & Import */}
       <div className="space-y-2 border-t border-neutral-200 pt-4">
         <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 font-semibold text-white disabled:opacity-45"
-          type="button" aria-haspopup="dialog" disabled={!timeline.stories.length && !timeline.processes.length}
+          type="button" aria-haspopup="dialog" disabled={!timeline.stories.length && !timeline.processes.length && !timeline.periods.length}
           onClick={() => setPreviewOpen(true)}>
           <ImageIcon size={17}/>Предпросмотр и экспорт PNG
         </button>
         {previewOpen && <PosterPreview timeline={timeline} onClose={() => setPreviewOpen(false)} />}
-        <p className="text-xs text-neutral-400">В PNG попадут все процессы и события, включая скрытые. Для переноса проекта со всеми настройками выберите JSON.</p>
+        <p className="text-xs text-neutral-400">В предпросмотре доступны и скрытые события. Для переноса проекта со всеми настройками выберите JSON.</p>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"

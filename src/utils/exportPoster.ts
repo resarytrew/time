@@ -2,6 +2,7 @@ import type { TimelineData } from '../types/timeline';
 import { demoPoster } from '../data/demoPoster';
 import { chronologyPoster } from './chronologyPoster';
 import { editorialPoster } from './editorialPoster';
+import { scalePoster } from './scalePoster';
 import { getPrimaryImage } from './mediaUtils';
 import { processDates } from './dateUtils';
 import { buildAxisColumns } from './timelineMath';
@@ -268,7 +269,9 @@ export async function renderPoster(
       ? chronologyPoster(ctx, timeline, photos, edits?.eventImages)
       : style === 'magazine'
         ? magazine(ctx, timeline, photos, edits)
-        : editorialPoster(ctx, timeline, photos, style, edits?.editorial));
+        : style === 'modernism' || style === 'contrast' || style === 'engraving'
+          ? scalePoster(ctx, timeline, photos, style, edits?.scale)
+          : editorialPoster(ctx, timeline, photos, style, edits?.editorial));
   signal.throwIfAborted();
   const dimensions = posterDimensions(layout.height);
   canvas.width = dimensions.width;

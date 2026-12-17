@@ -7,7 +7,8 @@ import { getPrimaryImage } from './mediaUtils';
 import { demoPoster } from '../data/demoPoster';
 
 import type { EditorialStyle, EditorialEdits } from './editorialLayout';
-export type PosterStyle = 'classic' | 'magazine' | 'chronology' | EditorialStyle;
+import type { ScaleStyle, ScaleEdits } from './scaleLayout';
+export type PosterStyle = 'classic' | 'magazine' | 'chronology' | EditorialStyle | ScaleStyle;
 export type PhotoSlot = 'cover' | number;
 export interface MagazineEdits {
   titles?: Record<number, string>;
@@ -15,6 +16,7 @@ export interface MagazineEdits {
   images?: Partial<Record<PhotoSlot, string | null>>;
 }
 export interface PosterEdits extends MagazineEdits {
+  scale?: ScaleEdits;
   editorial?: EditorialEdits;
   eventImages?: ReadonlyMap<string, string>;
 }
