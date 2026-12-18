@@ -200,12 +200,15 @@ export function magazineLayout(timeline: TimelineData, edits: MagazineEdits = {}
   );
   return {
     covers,
-    chapters: chapters.map((chapter, i) => ({
-      ...chapter,
-      defaultTitle: chapter.title,
-      title: edits.titles?.[i]?.trim() || chapter.title,
-      photos: images(i, chapter.photos),
-    })),
+    chapters: chapters.map((chapter, i) => {
+      const title = edits.titles?.[i]?.trim() || chapter.title;
+      const sections = chapter.sections.map((section, index) => {
+        const name = timeline.categories.find((c) => c.id === section.categoryId)?.title;
+        const repeated = index > 0 && chapter.sections[index - 1].categoryId === section.categoryId;
+        return { ...section, category: repeated || name === title ? undefined : name };
+      });
+      return { ...chapter, sections, defaultTitle: chapter.title, title, photos: images(i, chapter.photos) };
+    }),
   };
 }
 

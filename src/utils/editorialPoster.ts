@@ -1,3 +1,4 @@
+import { orbitPoster } from './orbitPoster';
 import type { TimelineData } from '../types/timeline';
 import { block, cover, display, rect, sans, slab, type Context, type posterPhotos } from './posterCanvas';
 import { posterDimensions, posterWidth } from './posterLayout';
@@ -250,144 +251,6 @@ async function atlas(ctx: Context, m: EditorialLayout, photos: Photos) {
   };
 }
 
-async function orbit(ctx: Context, m: EditorialLayout, photos: Photos, edits: EditorialEdits) {
-  const { text, dot, line } = primitives(ctx);
-  const ink = '#112f32',
-    red = '#bc482a',
-    paper = '#f6f1e4',
-    muted = '#5e756e';
-  const cx = 870,
-    r = 438,
-    pi = Math.PI;
-  const image = m.cover ? await photos.first([m.cover], 1800) : undefined;
-  const titleText = m.heading.toUpperCase();
-  let title = block(ctx, titleText, 510, 88, 700, display, 1.12, 0.96);
-  for (let size = 85; title.height > 353 && size >= 22; size -= 3)
-    title = block(ctx, titleText, 510, size, 700, display, 1.12, 0.96);
-  const groups = splitEvenly(m.items, Math.ceil(m.items.length / 14));
-  let y = 117,
-    number = 0;
-  const circles = groups.map((group) => {
-    const n = group.length;
-    const points = group.map((s, i) => {
-      const right = i < Math.ceil(n / 2),
-        sign = right ? 1 : -1;
-      const k = right ? i : n - 1 - i,
-        count = right ? Math.ceil(n / 2) : Math.floor(n / 2);
-      const angle = (sign * (k + 0.5) * pi) / count;
-      const position = (radius: number) => ({ x: cx + Math.sin(angle) * radius, dy: -Math.cos(angle) * radius });
-      const p = position(r),
-        q = position(r + 30);
-      const ideal =
-        count === 6 ? [-523, -366, -136, 136, 366, 523][k] : count === 1 ? 0 : (k / (count - 1) - 0.5) * 1040;
-      const offset = Math.min(
-        552,
-        Math.max(237, Math.abs(q.x - cx) + 48, Math.sqrt(Math.max(0, 510 ** 2 - ideal ** 2)) + 26),
-      );
-      const x = cx + sign * offset;
-      const w = Math.min(350, cx - offset - 40);
-      const compact = s.year.length > 5 || s.day.length > 12;
-      const label = block(ctx, s.label, w, 25, 700, sans, 1.18, 0.96);
-      const date = block(ctx, s.day, compact ? w : w - 152, 21);
-      const h = 65 + label.height + (compact ? date.height : Math.max(0, date.height - 30));
-      return { p, q, x, dy: ideal, s, label, date, h, compact, w, sign, num: ++number };
-    });
-    // Push labels away from the equator. Long captions can extend the page
-    // without covering the dial or changing the sequence of the markers.
-    for (const sign of [-1, 1]) {
-      const side = points.filter((p) => p.sign === sign);
-      let up = -10,
-        down = 10;
-      for (const point of side.sort((a, b) => Math.abs(a.dy) - Math.abs(b.dy))) {
-        if (point.dy === 0) {
-          up = -point.h / 2 - 20;
-          down = -up;
-        } else if (point.dy > 0) {
-          point.dy = Math.max(point.dy, down + point.h / 2);
-          down = point.dy + point.h / 2 + 20;
-        } else {
-          point.dy = Math.min(point.dy, up - point.h / 2);
-          up = point.dy - point.h / 2 - 20;
-        }
-      }
-    }
-    const cy = y + Math.max(530, ...points.map((p) => p.h / 2 - p.dy)) + 14;
-    y = cy + Math.max(530, ...points.map((p) => p.h / 2 + p.dy)) + 34;
-    return { points, cy, range: m.rangeOf(group) };
-  });
-  const height = y + 76;
-  return {
-    width: 1740,
-    height,
-    draw() {
-      rect(ctx, 0, 0, 1740, height, 0, paper);
-      text(m.rubric.toUpperCase(), 65, 72, 21, ink, 370, 'left', sans, 800, 3);
-      line(458, 72, 1322, 72, ink, 1.3);
-      text(m.range.replace('—', '   /   '), 1675, 72, 23, ink, 335, 'right', sans, 800, 2);
-      for (const { points, cy, range } of circles) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r - 46, 0, 2 * pi);
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, -pi / 2 + 0.102, 1.5 * pi - 0.11);
-        ctx.strokeStyle = red;
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        for (let t = 0; t < 180; t++) {
-          const a = (t * pi) / 90,
-            u = r - 46,
-            v = u - (t % 5 === 0 ? 20 : 9);
-          line(cx + u * Math.cos(a), cy + u * Math.sin(a), cx + v * Math.cos(a), cy + v * Math.sin(a), muted, 1.2);
-        }
-        ctx.beginPath();
-        ctx.moveTo(cx + 56, cy - r + 3);
-        ctx.lineTo(cx + 33, cy - r - 9);
-        ctx.lineTo(cx + 32, cy - r + 13);
-        ctx.closePath();
-        ctx.fillStyle = red;
-        ctx.fill();
-        dot(cx, cy, 340, ink);
-        const textY = image ? Math.min(16, 190 - title.height) : -title.height / 2 - 30;
-        if (image) {
-          ctx.save();
-          if (!edits.color) ctx.filter = 'grayscale(100%) contrast(110%)';
-          cover(ctx, image, cx - 340, cy - 340, 680, 680, 340);
-          ctx.restore();
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(cx, cy, 340, 0, 2 * pi);
-          ctx.clip();
-          const gradient = ctx.createLinearGradient(0, cy + textY - 170, 0, cy + textY + 192);
-          gradient.addColorStop(0, '#041a1c50');
-          gradient.addColorStop(0.55, '#041a1cab');
-          gradient.addColorStop(1, '#0c2628');
-          ctx.fillStyle = gradient;
-          ctx.fillRect(cx - 340, cy - 340, 680, 680);
-          ctx.restore();
-        }
-        title.draw(cx, cy + textY, paper, 'center');
-        text(range, cx, cy + textY + title.height + 49, 30, '#ffb490', 375, 'center', sans, 800, 2);
-        for (const { p, q, x, dy, s, label, date, h, compact, w, sign, num: index } of points) {
-          const align = sign === 1 ? 'left' : 'right';
-          const top = cy + dy - h / 2;
-          line(p.x, cy + p.dy, q.x, cy + q.dy, muted, 2);
-          line(q.x, cy + q.dy, x - sign * 22, cy + dy, muted, 2);
-          dot(p.x, cy + p.dy, 27, red);
-          text(num(index), p.x, cy + p.dy, 22, paper, 43, 'center');
-          text(s.year, x, top + 24, compact ? 39 : 51, ink, compact ? w : 138, align, slab, 900, -1);
-          date.draw(compact ? x : x + sign * 152, top + (compact ? 53 : 15), red, align);
-          label.draw(x, top + h - label.height, ink, align);
-        }
-      }
-      line(64, y, 1676, y, ink, 1.3);
-      text(countLabel(m), 64, y + 35, 18, muted, 700, 'left', sans, 800, 2);
-      text('ПО ЧАСОВОЙ СТРЕЛКЕ   ↻', 1676, y + 35, 18, muted, 700, 'right', sans, 800, 2);
-    },
-  };
-}
-
 export async function editorialPoster(
   ctx: Context,
   t: TimelineData,
@@ -396,9 +259,9 @@ export async function editorialPoster(
   edits: EditorialEdits = {},
 ) {
   const m = editorialLayout(t, style, edits);
-  if (!m.items.length) throw Error('Выберите хотя бы одно событие или процесс.');
+  if (style !== 'orbit' && !m.items.length) throw Error('Выберите хотя бы одно событие или процесс.');
   const result = await (style === 'orbit'
-    ? orbit(ctx, m, photos, edits)
+    ? orbitPoster(ctx, t, m, photos, edits)
     : style === 'atlas'
       ? atlas(ctx, m, photos)
       : exhibition(ctx, m, photos, edits));

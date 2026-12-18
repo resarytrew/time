@@ -3,7 +3,58 @@ import assert from 'node:assert/strict';
 import { createDemoTimeline } from '../data/demoTimeline';
 import { dateToDecimalYear, yearDate } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
-import { ruler, scaleDates, scaleLayout, scaleRows, spanTracks } from './scaleLayout';
+import { packedCenters } from './posterIntervals';
+import { eventColumns, eventRows, ruler, scaleDates, scaleLayout, scaleRows, spanTracks } from './scaleLayout';
+
+test('equal dates stay together and dense captions split before the ticks would need moving', () => {
+  const timeline = createDemoTimeline();
+  const years = [1061, 1067, 1072, 1072, 1075, 1077, 1078, 1080];
+  timeline.stories = years.map((year, i) => ({
+    ...timeline.stories[i],
+    startDate: yearDate(year),
+    endDate: null,
+  }));
+  const m = scaleLayout(timeline);
+  for (const limit of [3, 4, 6, 8]) {
+    const rows = eventRows(m, limit, 1416, 337);
+    assert.deepEqual(
+      rows.flatMap((r) => r.events),
+      m.events,
+    );
+    const cols = rows.flatMap(eventColumns);
+    assert.deepEqual(
+      cols.map((c) => c.label),
+      [...new Set(years)].map(String),
+    );
+    assert.equal(cols[2].indices.length, 2);
+    for (const row of rows) {
+      assert.ok(row.events.length <= limit);
+      const groups = eventColumns(row);
+      const span = groups.at(-1)!.from - groups[0].from;
+      groups.forEach((c, i) => {
+        if (i >= 2) assert.ok((c.from - groups[i - 2].from) * 1416 >= 337 * span);
+      });
+    }
+  }
+  timeline.stories = Array.from({ length: 11 }, () => timeline.stories[0]);
+  assert.deepEqual(
+    eventRows(scaleLayout(timeline), 4, 1416, 337).map((r) => r.events.length),
+    [4, 4, 3],
+  );
+  timeline.stories[1] = { ...timeline.stories[0], startDate: { ...yearDate(1061), month: 1 } };
+  assert.equal(eventColumns(scaleLayout(timeline)).length, 3);
+  assert.ok(eventRows(scaleLayout(timeline), 8, 1416, 337).every((r) => eventColumns(r).length <= 2));
+  assert.equal(eventColumns(scaleLayout(timeline, { yearsOnly: true })).length, 1);
+});
+
+test('vertical caption packing keeps date order, minimum separation and both edge margins', () => {
+  const sizes = [90, 115, 98, 67, 50];
+  const centers = packedCenters([0, 0, 9, 272, 499], sizes, 500);
+  assert.equal(centers[0], 45);
+  assert.equal(centers.at(-1), 475);
+  centers.slice(1).forEach((c, i) => assert.ok(c - centers[i] >= (sizes[i] + sizes[i + 1]) / 2));
+  assert.deepEqual(packedCenters([], [], 40), []);
+});
 
 test('dates edited for export move the bar but leave the source untouched', () => {
   const t = createDemoTimeline();

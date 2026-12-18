@@ -150,6 +150,51 @@ export function scaleRows(m: ScaleModel, count: number) {
   });
 }
 export type ScaleRow = ReturnType<typeof scaleRows>[number];
+// Coincident events share one date on the scale. Preserve distinct precision
+// (e.g. a year-only date and January 1st) unless only years are requested.
+export function eventColumns(row: ScaleRow) {
+  const columns: { from: number; label: string; indices: number[] }[] = [];
+  row.events.forEach((e, i) => {
+    const label = e.day ? e.date : e.year;
+    const previous = columns.at(-1);
+    if (previous && previous.from === e.from && previous.label === label) previous.indices.push(i);
+    else columns.push({ from: e.from, label, indices: [i] });
+  });
+  return columns;
+}
+// Balance the rows, then split dense clusters before captions would have
+// to move away from their dates. Opposite sides can share the same x.
+export function eventRows(model: ScaleModel, limit: number, length: number, minimum: number) {
+  if (!Number.isInteger(limit) || limit < 1) throw Error('Укажите число событий на шкале.');
+  const rows: ScaleRow[] = [];
+  const append = (events: ScaleRow['events']) => {
+    if (!events.length) return;
+    const row = { events, start: Math.floor(events[0].from), end: Math.floor(events.at(-1)!.from) + 1 };
+    const cols = eventColumns(row);
+    const span = cols.at(-1)!.from - cols[0].from;
+    const crowded = cols.some((c, i) => i >= 2 && (c.from - cols[i - 2].from) * length < minimum * span);
+    if (crowded || (span === 0 && cols.length > 2)) {
+      const cut = cols[Math.floor(cols.length / 2)].indices[0];
+      append(events.slice(0, cut));
+      append(events.slice(cut));
+    } else rows.push(row);
+  };
+  // Keep equal dates together at a row boundary when the group fits.
+  for (let start = 0; start < model.events.length;) {
+    const remaining = model.events.length - start;
+    const target = Math.ceil(remaining / Math.ceil(remaining / limit));
+    const slice = model.events.slice(start, start + limit + 1);
+    const boundaries = eventColumns({ ...model, events: slice })
+      .slice(1)
+      .map((c) => c.indices[0]);
+    if (remaining <= limit) boundaries.push(remaining);
+    const count =
+      boundaries.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0] ?? Math.min(remaining, limit);
+    append(slice.slice(0, count));
+    start += count;
+  }
+  return rows;
+}
 export function ruler(row: ScaleRow, length: number) {
   const { start, end } = row;
   const span = end - start;

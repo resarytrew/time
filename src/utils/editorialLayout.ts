@@ -7,6 +7,9 @@ export type EditorialStyle = 'exhibition' | 'orbit' | 'atlas';
 export interface EditorialEdits {
   heading?: string;
   rubric?: string;
+  inks?: Record<string, string>;
+  legend?: boolean;
+  showDates?: boolean;
   subtitle?: string;
   columns?: number;
   chapterCount?: number;
@@ -15,7 +18,16 @@ export interface EditorialEdits {
   photos?: Record<string, string | null | undefined>;
   chapters?: Record<number, string>;
   captions?: Record<number, string>;
-  entries?: Record<string, { title?: string; note?: string; hidden?: boolean; color?: boolean }>;
+  entries?: Record<
+    string,
+    {
+      dates?: { start: TimelineDate; end: TimelineDate | null };
+      title?: string;
+      note?: string;
+      hidden?: boolean;
+      color?: boolean;
+    }
+  >;
 }
 export function splitEvenly<T>(items: T[], count: number) {
   const n = Math.min(count, items.length);
@@ -59,30 +71,39 @@ export function editorialLayout(t: TimelineData, style: EditorialStyle, edits: E
       photo: undefined,
       process: true,
     })),
-  ].sort((a, b) => dateToDecimalYear(a.source.startDate) - dateToDecimalYear(b.source.startDate));
+  ];
   const photo = (key: string, auto?: string) =>
     edits.photos?.[key] === undefined ? auto : edits.photos[key] || undefined;
-  const all = base.map(({ key, source, description, photo: auto, process }) => {
-    const change = edits.entries?.[key];
-    const title = change?.title ?? source.title;
-    const note =
-      change?.note ?? (description.length > 160 ? description.slice(0, 157).trimEnd() + '…' : description);
-    const end = edits.startOnly && !process ? null : source.endDate;
-    return {
-      key,
-      process,
-      source,
-      end,
-      ...dateParts(source.startDate, end),
-      title,
-      name: title.trim() || source.title,
-      hidden: !!change?.hidden,
-      note,
-      image: photo(key, auto),
-      auto,
-      color: change?.color ?? edits.color ?? (demo && ['st_curiosity', 'st_apollo11'].includes(source.id)),
-    };
-  });
+  const all = base
+    .map(({ key, source, description, photo: auto, process }) => {
+      const change = edits.entries?.[key];
+      if (style === 'orbit' && change?.dates) {
+        const { start: startDate, end } = change.dates;
+        source =
+          'description' in source
+            ? { ...source, startDate, endDate: end ?? source.endDate }
+            : { ...source, startDate, endDate: end };
+      }
+      const title = change?.title ?? source.title;
+      const note =
+        change?.note ?? (description.length > 160 ? description.slice(0, 157).trimEnd() + '…' : description);
+      const end = edits.startOnly && !process ? null : source.endDate;
+      return {
+        key,
+        process,
+        source,
+        end,
+        ...dateParts(source.startDate, end),
+        title,
+        name: title.trim() || source.title,
+        hidden: !!change?.hidden,
+        note,
+        image: photo(key, auto),
+        auto,
+        color: change?.color ?? edits.color ?? (demo && ['st_curiosity', 'st_apollo11'].includes(source.id)),
+      };
+    })
+    .sort((a, b) => dateToDecimalYear(a.source.startDate) - dateToDecimalYear(b.source.startDate));
   const selected = all.filter((s) => !s.hidden);
   const processes = selected.filter((s) => s.process);
   const ids = new Map(processes.map((s, i) => [s.source.id, i + 1]));
@@ -99,13 +120,17 @@ export function editorialLayout(t: TimelineData, style: EditorialStyle, edits: E
     return yearLabel(from) + (from === to ? '' : '—' + yearLabel(to));
   }
   const range = rangeOf(items);
-  const title = edits.heading ?? (style === 'orbit' && demo ? 'Освоение космоса' : t.title);
+  const orbit = style === 'orbit';
+  const split = orbit ? t.title.match(/^(.{3,45}?)\.\s+(.+)$/u) : null;
+  const title = edits.heading ?? (orbit && demo ? 'Освоение космоса' : (split?.[1] ?? t.title));
   const rubric = edits.rubric ?? (style === 'orbit' ? 'Хронология' : demo ? 'Космонавтика' : 'История');
   const subtitle =
     edits.subtitle ??
-    (demo && items[0]?.source.id === 'st_sputnik' && items.at(-1)?.source.id === 'st_jwst'
-      ? 'От первого искусственного спутника до телескопа «Джеймс Уэбб»'
-      : t.intro);
+    (orbit
+      ? (split?.[2] ?? '')
+      : demo && items[0]?.source.id === 'st_sputnik' && items.at(-1)?.source.id === 'st_jwst'
+        ? 'От первого искусственного спутника до телескопа «Джеймс Уэбб»'
+        : t.intro);
   const coverAuto =
     (demo ? items.find((s) => s.source.id === 'st_leonov')?.image : undefined) ||
     t.introImage ||
@@ -142,7 +167,7 @@ export function editorialLayout(t: TimelineData, style: EditorialStyle, edits: E
     rubric,
     subtitle,
     coverAuto,
-    cover: photo('cover', coverAuto),
+    cover: photo('cover', orbit ? undefined : coverAuto),
     processCount: processes.length,
   };
 }

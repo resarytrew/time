@@ -1,11 +1,13 @@
 import type { TimelineData } from '../types/timeline';
+import { intervalList, packedCenters } from './posterIntervals';
 import { assetUrl } from './assetPaths';
 import { block, cover, display, sans, type Context, type Photo, type posterPhotos } from './posterCanvas';
 import { posterDimensions, posterWidth } from './posterLayout';
 import {
   ruler,
   scaleLayout,
-  scaleRows,
+  eventColumns,
+  eventRows,
   spanTracks,
   type ScaleEdits,
   type ScaleStyle,
@@ -138,7 +140,11 @@ export async function scalePoster(
   // unit, including all lanes, marker positions and continuation indicators.
   function axisFor(row: ScaleRow, length: number) {
     const axis = ruler(row, length);
-    const tracks = spanTracks(m.spans, row, axis);
+    const tracks = spanTracks(
+      m.spans.filter((s) => s.kind === 'period'),
+      row,
+      axis,
+    );
     const heights: number[] = [];
     const labels = tracks.map((s) => {
       const caption = block(ctx, s.title, s.room - 14, engraved ? 24 : 22, 700, engraved ? face : sans);
@@ -185,14 +191,8 @@ export async function scalePoster(
           y0 = offsets[s.track],
           h = heights[s.track],
           width = b - a;
-        if (s.kind === 'period') {
-          fill(a, y0, Math.max(1, width), s.inside ? h : 10, strip);
-          line(a, y0, a, y0 + (s.inside ? h : 10), paper, Math.min(width * 0.4, 2));
-        } else {
-          line(a, y0, a, y0 + 12, accent, 2.5);
-          line(b, y0, b, y0 + 12, accent, 2.5);
-          line(a, y0 + 12, b, y0 + 12, accent, 2.5);
-        }
+        fill(a, y0, Math.max(1, width), s.inside ? h : 10, strip);
+        line(a, y0, a, y0 + (s.inside ? h : 10), paper, Math.min(width * 0.4, 2));
         ctx.save();
         ctx.translate(s.center, y0 + h / 2 + (s.inside ? 0 : 7));
         if (vertical) ctx.rotate(Math.PI);
@@ -234,16 +234,50 @@ export async function scalePoster(
     for (let size = 89; size >= 33 && titleBlock.height > 530; size -= 4) {
       titleBlock = block(ctx, title, 344, size, 700, display, 1.09, 0.87);
     }
-    const rows = m.events.map((e) => {
-      const caption = block(ctx, e.name, 355, 32, 800, sans, 1.14);
-      return { e, caption, h: Math.max(165, caption.height + 88) };
+    const rows = eventColumns(m).map(({ indices }) => {
+      const e = m.events[indices[0]];
+      const captions = indices.map((i) => block(ctx, m.events[i].name, 386, 29, 800, sans, 1.14));
+      const height = captions.reduce((h, c) => h + c.height + 18, -18) + (e.day ? 35 : 0);
+      return { e, captions, height, h: Math.max(135, height + 37) };
     });
     const total = rows.reduce((a, r) => a + r.h, 0);
-    const h = Math.max(1660, total + 70, titleBlock.height + 1100);
+    const processes = m.spans
+      .filter((s) => s.kind === 'process')
+      .map((s) => {
+        const caption = block(ctx, s.name, 357, 25, 750, sans);
+        return { s, caption, height: caption.height + 69 };
+      });
+    const h = Math.max(
+      1580,
+      total + 70,
+      titleBlock.height + 1030,
+      processes.reduce((a, p) => a + p.height, 130),
+    );
     const ruler = axisFor(m, h - 130);
-    const spine = 390 + ruler.depth;
+    const ends: number[] = [];
+    const spans = processes.map((p) => {
+      const from = ruler.at(p.s.from),
+        to = ruler.at(p.s.until);
+      let lane = ends.findIndex((end) => end + 7 < from);
+      if (lane < 0) lane = ends.length;
+      ends[lane] = to;
+      return { ...p, from, to, lane };
+    });
+    spans.sort((a, b) => a.from + a.to - b.from - b.to);
+    const mids = packedCenters(
+      spans.map((p) => (p.from + p.to) / 2),
+      spans.map((p) => p.height),
+      h - 130,
+    );
+    const inset = spans.length ? 850 + ends.length * 18 : 390;
+    const spine = inset + ruler.depth;
     const w = spine + (rows.length ? 832 : 120);
     const image = await photo('cover', m.cover, 8);
+    const centers = packedCenters(
+      rows.map((r) => 30 + ruler.at(r.e.from)),
+      rows.map((r) => r.h),
+      h - 70,
+    );
     return finish(w, h, () => {
       titleBlock.draw(25, 33, ink);
       const bottom = titleBlock.height + 70;
@@ -256,19 +290,38 @@ export async function scalePoster(
         else cover(ctx, image, 0, h - 521, 363, 521, 0);
       }
       ruler.draw(spine, 65);
-      let y = 35;
-      const gap = (h - 70 - total) / Math.max(1, rows.length);
-      for (const { e, caption, h: height } of rows) {
-        const center = y + (height + gap) / 2;
+      spans.forEach(({ s, caption, from, to, lane }, i) => {
+        const x = inset - 16 - lane * 18,
+          cy = mids[i] + 65;
+        const mid = 65 + (from + to) / 2;
+        text(s.date, 764, cy - caption.height / 2 - 14, 24, 353, accent, sans, 'right');
+        caption.draw(764, cy - caption.height / 2 + 8, ink, 'right');
+        line(778, cy, x - 5, mid, '#6780cd', 1.7);
+        fill(x - 4, 65 + from, 8, Math.max(2, to - from), accent);
+        line(x - 6, 65 + from, x + 6, 65 + from, accent, 3);
+        line(x - 6, 65 + to, x + 6, 65 + to, accent, 3);
+      });
+      for (const [index, row] of rows.entries()) {
+        const { e, captions, height } = row;
+        const center = centers[index] + 35;
         const target = 65 + ruler.at(e.from);
         line(spine + ruler.top, target, spine + 192, center, accent);
         line(spine + 192, center, spine + 207, center, accent);
-        if (y > 36) line(spine + 216, y, w - 25, y, '#a8a8ab');
-        text(e.year, spine + 216, center - 1, e.year.length > 6 ? 64 : 119, 211, accent, display, 'left');
-        const base = center - (caption.height + (e.day ? 40 : 0)) / 2;
-        if (e.day) text(e.day, spine + 452, base + 13, 25, 355, ink, sans, 'left');
-        caption.draw(spine + 452, base + (e.day ? 40 : 0), ink);
-        y += height + gap;
+        if (index) {
+          const y = 35 + (centers[index - 1] + rows[index - 1].h / 2 + centers[index] - row.h / 2) / 2;
+          line(spine + 216, y, w - 25, y, '#a8a8ab');
+        }
+        text(e.year, spine + 216, center - 1, e.year.length > 6 ? 60 : 98, 180, accent, display, 'left');
+        let base = center - height / 2;
+        if (e.day) {
+          text(e.day, spine + 419, base + 13, 24, 386, ink, sans, 'left');
+          base += 35;
+        }
+        for (const [i, c] of captions.entries()) {
+          if (i) line(spine + 419, base - 9, spine + 483, base - 9, accent, 2);
+          c.draw(spine + 419, base, ink);
+          base += c.height + 18;
+        }
       }
     });
   }
@@ -286,82 +339,120 @@ export async function scalePoster(
   );
   let y = heading.height + (dark ? 45 : 102);
   const draws: (() => void)[] = [];
-  const sections = scaleRows(m, edits.perRow ?? (dark ? 8 : 4));
+  const chartWidth = w - 2 * left;
+  const edge = 180,
+    run = chartWidth - 2 * edge;
+  const sections = eventRows(m, edits.perRow ?? (dark ? 8 : 4), run, 337);
   for (const section of sections) {
-    const axis = axisFor(section, w - 2 * left);
+    // Each row uses a linear scale. For a single instant show the whole year.
+    const start = section.events[0].from,
+      last = section.events.at(-1)!.from;
+    const from = last === start ? section.start : start,
+      until = last === start ? section.end : last;
+    const position = (time: number) => edge + (run * (time - from)) / (until - from);
+    const axis = ruler(section, chartWidth);
+    const columns = eventColumns(section);
     const pics = await Promise.all(section.events.map((e) => photo(e.key, e.image, e.plate)));
-    const pictureH = pics.some(Boolean) ? (dark ? 158 : 231) : 0;
-    const cards = section.events.map((e, i) => {
-      const lower = dark && i % 2 === 1;
-      const n = dark
-        ? lower
-          ? Math.floor(section.events.length / 2)
-          : Math.ceil(section.events.length / 2)
-        : section.events.length;
-      const stride = (w - 74) / (n + (dark && n > 1 ? 0.33 : 0));
-      const slot = dark ? Math.floor(i / 2) : i;
-      const x = 37 + stride * (slot + 0.5 + (lower && n > 1 ? 0.33 : 0));
-      const width = Math.min(stride - 24, 535);
-      const caption = block(ctx, e.name, width, dark ? 29 : 31, 700, dark ? sans : face);
-      return { e, x, caption, width, lower, image: pics[i], point: left + axis.at(e.from) };
-    });
-    const above = dark ? cards.filter((c) => !c.lower) : cards;
-    const below = dark ? cards.filter((c) => c.lower) : cards;
-    const captionH = Math.max(0, ...cards.map((c) => c.caption.height));
-    const labelH = captionH + (dark ? 89 : 112);
-    const lead = dark ? 37 : 47;
-    const start = y;
-    const bar = y + (above.length ? (dark ? labelH : 0) + pictureH + (dark || pictureH ? lead : 0) : 0) + axis.top;
-    const floor = bar + axis.depth;
-    const after = floor + (below.length ? lead + labelH + (dark ? pictureH : 0) : 0) + (dark ? 22 : 38);
-    y = after + (dark ? 16 : 26);
+    const rule = dark ? '#49483d' : '#cfc6ae';
+    const staged = columns.map((group, i) => ({ ...group, lower: !!(i % 2), point: left + position(group.from) }));
+    function side(lower: boolean) {
+      const selected = staged.filter((c) => c.lower === lower);
+      const sizes = selected.map((c, i) =>
+        Math.min(
+          500,
+          (c.point - 29) * 2,
+          (w - 29 - c.point) * 2,
+          i ? c.point - selected[i - 1].point : Infinity,
+          i + 1 < selected.length ? selected[i + 1].point - c.point : Infinity,
+        ),
+      );
+      const cards = selected.map(({ indices, point, label }, j) => {
+        const x = point,
+          width = sizes[j] - 23;
+        const notes = indices.map((i) => {
+          const e = section.events[i],
+            image = pics[i];
+          const caption = block(ctx, e.name, width, dark ? 31 : 32, 750, dark ? sans : face, 1.17, 0.96);
+          return { caption, image, e, h: caption.height + (image ? 178 : 0) };
+        });
+        const height = notes.reduce((sum, c) => sum + c.h, 0) + 18 * (notes.length - 1);
+        return { notes, x, label, width, height };
+      });
+      const depth = cards.length ? Math.max(...cards.map((c) => c.height)) + 102 : 0;
+      return {
+        depth,
+        draw(base: number) {
+          const dir = lower ? 1 : -1;
+          for (const { notes, x, label, width, height } of cards) {
+            const dateY = base + dir * 48;
+            line(x, base, x, base + dir * 21, accent, 2);
+            text(label, x, dateY, label.length <= 5 ? 49 : label.length <= 13 ? 35 : 27, width, accent, face);
+            let top = lower ? base + 87 : base - 87 - height;
+            for (const [i, { caption, image, e, h }] of notes.entries()) {
+              if (i) line(x - 35, top - 9, x + 35, top - 9, accent, 1.6);
+              if (image) {
+                const photoTop = lower ? top + caption.height + 11 : top;
+                if (plates && e.plate >= 0 && edits.photos?.[e.key] === undefined) {
+                  ctx.drawImage(image, x - 82, photoTop, 164, 164);
+                } else {
+                  const imgW = Math.min(width - 2, 260);
+                  cover(ctx, image, x - imgW / 2, photoTop, imgW, 164, 0);
+                }
+              }
+              caption.draw(x, top + (!lower && image ? 178 : 0), ink, 'center');
+              top += h + 18;
+            }
+          }
+        },
+      };
+    }
+    const upper = side(false),
+      lower = side(true);
+    const bar = y + upper.depth + 18;
+    const bottom = bar + lower.depth + 14;
+    y = bottom + 27;
     posterDimensions((y * posterWidth) / w);
     draws.push(() => {
-      axis.draw(left, bar);
-      for (const card of cards) {
-        const { e, point, x, width, caption, image, lower } = card;
-        const edge = bar - axis.top;
-        const leader = dark ? '#c3bb86' : '#98594a';
-        if (!lower && (dark || pictureH)) line(x, edge - lead + 6, point, edge + 5, leader, 1.5);
-        if (!dark || lower) {
-          line(point, floor, x, floor + lead - 5, leader, 1.5);
-          fill(point - 3, floor - 4, 6, 6, accent);
-        }
-        const base = dark && !lower ? start + pictureH : floor + lead;
-        if (image) {
-          const top = lower ? base + labelH : start;
-          if (plates && e.plate >= 0 && edits.photos?.[e.key] === undefined) {
-            const size = Math.min(width, pictureH - 9);
-            ctx.drawImage(image, x - size / 2, top, size, size);
-          } else {
-            const imgW = Math.min(width - 8, pictureH * 1.49);
-            cover(ctx, image, x - imgW / 2, top, imgW, pictureH - 13, 0);
-          }
-        }
-        if (dark) {
-          const yearW = e.day ? width * 0.45 : width;
-          text(
-            e.year,
-            e.day ? x - width * 0.035 : x,
-            base + 31,
-            59,
-            yearW,
-            accent,
-            face,
-            e.day ? 'right' : 'center',
-          );
-          if (e.day) text(e.day, x, base + 41, 24, width * 0.49, ink, sans, 'left');
-          caption.draw(x, base + 76, ink, 'center');
-        } else {
-          text(e.year, x, base + 30, 68, width, accent);
-          if (e.day) text(e.day, x, base + 81, 29, width, accent, face, 'center', true);
-          caption.draw(x, base + (e.day ? 106 : 77), ink, 'center');
-        }
+      upper.draw(bar);
+      lower.draw(bar);
+      line(left + edge - 26, bar, w - left - edge + 26, bar, accent, 3);
+      for (const tick of axis.ticks) {
+        const moment = section.start + (tick.pos / chartWidth) * (section.end - section.start);
+        if (moment < from || moment > until) continue;
+        const pos = left + position(moment);
+        const len = tick.major ? 11 : 5;
+        line(pos, bar - len, pos, bar + len, accent, tick.major ? 2.2 : 1.3);
       }
-      line(38, after, w - 38, after, ink, 1.7);
+
+      for (const c of staged) mark(c.point, bar);
+      if (section !== sections.at(-1) || m.spans.length) line(38, bottom, w - 38, bottom, rule, 1.6);
     });
   }
-  const height = dark && sections.length === 1 && m.events.length >= 2 && !edits.noImages ? Math.max(1080, y) : y;
+  // One continuous overview: a process crossing two event rows is printed
+  // once. Both periods and processes are measured against the same ticks.
+  if (m.spans.length) {
+    const axis = axisFor({ ...m, events: [] }, chartWidth);
+    const ledger = intervalList(
+      ctx,
+      m.spans
+        .filter((s) => s.kind === 'process')
+        .map((s) => ({
+          name: s.name,
+          range: s.date,
+          left: axis.at(s.from),
+          right: axis.at(s.until),
+        })),
+      chartWidth,
+      { ink, accent, rule: dark ? '#45453d' : '#cfc6ae', face: engraved ? face : sans },
+    );
+    const bar = y + axis.top;
+    y = bar + axis.depth + ledger.height + 42;
+    draws.push(() => {
+      axis.draw(left, bar);
+      ledger.draw(left, bar + axis.depth + 1);
+    });
+  }
+  const height = y;
   return finish(w, height, () => {
     if (dark) {
       heading.draw(36, 11, ink);

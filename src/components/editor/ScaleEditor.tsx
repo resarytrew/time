@@ -14,11 +14,11 @@ import { PhotoPicker, Thumbnail, type PhotoSources } from './PosterPhotoPicker';
 type Props = PhotoSources & { style: ScaleStyle; edits: ScaleEdits; onChange: (value: ScaleEdits) => void };
 type Slot = { key: string; name: string; image?: string; auto?: string; plate: number };
 
-function DateEdit({
+export function DateEdit({
   item,
   apply,
 }: {
-  item: ScaleModel['spans'][number];
+  item: Pick<ScaleModel['spans'][number], 'kind' | 'startText' | 'endText'>;
   apply: (dates: ScaleEntryEdit['dates']) => void;
 }) {
   const [open, setOpen] = useState(false);

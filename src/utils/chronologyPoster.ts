@@ -60,7 +60,7 @@ export async function chronologyPoster(
   const axis = chronologyLayout(timeline);
   const keys = processKeys(timeline.processes);
   const teal = '#195957';
-  const processes = processStrip(ctx, axis.processes, keys, teal, '#d7e8d9', ink);
+  const processes = processStrip(ctx, axis.processes, keys, teal, '#cac5ad', ink);
   const head = (size: number) =>
     block(ctx, (timeline.title || 'Лента').toUpperCase(), W - 144, size, 700, display, 1.1, 0.94);
   let title = head(61);
@@ -76,7 +76,7 @@ export async function chronologyPoster(
     return { ...b, size, measure, factor, wrapped };
   });
   const bandHeight = Math.max(52, ...bands.map((b) => (b.wrapped ? b.wrapped.height + b.size + 14 : 0)));
-  const stripHeight = (1 + Math.max(-1, ...bands.map((b) => b.row))) * bandHeight + processes.height;
+  const stripHeight = (1 + Math.max(-1, ...bands.map((b) => b.row))) * bandHeight;
 
   async function measureColumn(group: Layout['upper'][number], index: number) {
     const { center, width, events } = group;
@@ -174,12 +174,13 @@ export async function chronologyPoster(
   const margin = 48;
   const arrowTop = margin + upper.depth + stripHeight + 14;
   const arrowBottom = arrowTop + arrowHeight;
-  const height = Math.ceil(arrowBottom + 74 + lower.depth + margin);
+  const ledgerTop = arrowBottom + 74 + lower.depth + margin;
+  const height = Math.ceil(ledgerTop + (processes.height ? processes.height + 90 : 0));
   return {
     height,
     draw() {
       rect(ctx, 0, 0, W, height, 0, paper);
-      processes.draw(arrowTop - stripHeight - 4);
+
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       bands.forEach((b, i) => {
@@ -222,6 +223,10 @@ export async function chronologyPoster(
       drawRuler(ctx, axis, arrowBottom + 24);
       upper.draw(arrowTop - stripHeight - 14, -1);
       lower.draw(arrowBottom + 74, 1);
+      if (processes.height) {
+        drawRuler(ctx, axis, ledgerTop + 18);
+        processes.draw(ledgerTop + 62);
+      }
     },
   };
 }

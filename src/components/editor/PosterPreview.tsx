@@ -165,7 +165,7 @@ export function PosterPreview({ timeline, onClose }: { timeline: TimelineData; o
         <h2 id="poster-title">Предпросмотр PNG</h2>
         <div className="poster-options" role="group" aria-label="Шаблон">
           {templates
-            .filter(({ id }) => !onlyPeriods || id === 'modernism' || id === 'contrast' || id === 'engraving')
+            .filter(({ id }) => !onlyPeriods || id === 'orbit' || id === 'modernism' || id === 'contrast' || id === 'engraving')
             .map(({ id, label, Icon }) => (
               <button
                 type="button"

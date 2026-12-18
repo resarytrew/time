@@ -52,6 +52,20 @@ test('process-only timelines retain categories, inclusive bounds and distinct ke
   assert.deepEqual(project, before);
 });
 
+test('a named chapter preserves category labels, even on a process with no events', () => {
+  const m = magazineLayout(project, { titles: { 0: 'Правление' } });
+  assert.equal(m.chapters[0].title, 'Правление');
+  assert.equal(m.chapters[0].sections[0].category, blank.categories[0].title);
+  const events = Array.from({ length: 8 }, (_, i) =>
+    createStory(project, String(i), 'guest', 'Событие', yearDate(1700 + i), war.categoryId),
+  );
+  const mixed = magazineLayout({ ...project, stories: events, processes: [] }, { titles: { 0: 'Глава' } });
+  assert.deepEqual(
+    mixed.chapters[0].sections.map((s) => s.category),
+    [blank.categories[0].title, undefined],
+  );
+});
+
 test('only explicit links group events, and each event appears once even across overlapping intervals', () => {
   const event = (id: string, year: number, parent?: string) =>
     createStory(project, id, 'guest', id, yearDate(year), '', parent);

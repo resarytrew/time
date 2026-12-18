@@ -69,13 +69,26 @@ async function classic(ctx: Context, timeline: TimelineData, photos: Photos) {
     const color = accent(lane.color);
     const heading = block(ctx, lane.title, trackLeft - 40, 28, 800, sans, 1.17, 0.88);
     const laneTop = y;
+    const events = lane.rows.flatMap((r) => r.cards.map((c) => c.story));
+    const compact =
+      lane.processes.length > 0 && events.length > 0 && events.every((s) => !getPrimaryImage(s.media));
     if (lane.processes.length) {
       const bars = processBars(lane.processes, project, trackLeft, trackLeft + trackWidth);
-      const strip = processStrip(ctx, bars, keys, color, '#172538', white);
+      const points = compact
+        ? events.map((s) => ({
+            name: s.title,
+            range: posterDate(s, timeline.settings.dateFormat),
+            key: s.processId ? keys.get(s.processId) : undefined,
+            point: true,
+            left: project(s.sortKey) - trackLeft,
+            right: project(s.sortKey) - trackLeft,
+          }))
+        : [];
+      const strip = processStrip(ctx, bars, keys, color, '#33465c', white, points);
       paint.push(() => strip.draw(laneTop + 16));
-      y += strip.height + 12;
+      y += strip.height + 30;
     }
-    for (const row of lane.rows) {
+    for (const row of compact ? [] : lane.rows) {
       const width = row.width;
       const top = y + 16;
       const cards = await Promise.all(
@@ -175,7 +188,7 @@ async function magazine(ctx: Context, timeline: TimelineData, photos: Photos, ed
     chapters.map(async (chapter) => {
       const image = await photos.first(chapter.photos, 1700);
       const heading = block(ctx, chapter.title, width, 36, 900, slab, 1.2, 0.9);
-      const items = chapter.sections.flatMap(({ process, stories }) => {
+      const items = chapter.sections.map(({ process, stories, category }) => {
         const indent = process ? 18 : 0;
         const entries = stories.map((s) => {
           const date = block(
@@ -196,7 +209,9 @@ async function magazine(ctx: Context, timeline: TimelineData, photos: Photos, ed
           const name = block(ctx, process.title, width, 28, 900, slab);
           entries.unshift({ date, name, indent: 0, height: date.height + name.height + 15 });
         }
-        return entries;
+        const tag = category ? block(ctx, category, width, 20, 800, sans, 1.15) : undefined;
+        const height = entries.reduce((h, e) => h + e.height, tag ? tag.height + 9 : 0);
+        return { entries, tag, height };
       });
       return { image, heading, items, range: chapter.range };
     }),
@@ -236,11 +251,17 @@ async function magazine(ctx: Context, timeline: TimelineData, photos: Photos, ed
         heading.draw(x, hero + 65, '#16130f');
         if (image) cover(ctx, image, x - 6, photoTop, stride - 36, photoHeight);
         let top = image ? contentTop : photoTop;
-        for (const { date, name, height: h, indent } of items) {
-          if (indent) rect(ctx, x, top, 4, h - 4, 2, '#bb6e48');
-          date.draw(x + indent, top, '#98180d');
-          name.draw(x + indent, top + date.height + 3, '#12110f');
-          top += h;
+        for (const { entries, tag } of items) {
+          if (tag) {
+            tag.draw(x, top, '#535948');
+            top += tag.height + 9;
+          }
+          for (const { date, name, height: h, indent } of entries) {
+            if (indent) rect(ctx, x, top, 4, h - 4, 2, '#bb6e48');
+            date.draw(x + indent, top, '#98180d');
+            name.draw(x + indent, top + date.height + 3, '#12110f');
+            top += h;
+          }
         }
       });
     },

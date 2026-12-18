@@ -36,7 +36,7 @@ export function chronologyLayout(timeline: TimelineData) {
   // Dense sides share columns. Only the captions move, never the date anchors.
   function side(items: Story[]) {
     const groups: { center: number; stories: Story[] }[] = [];
-    const width = items.length <= 5 ? 238 : 184;
+    const width = items.length <= 5 ? Math.min(338, 1540 / Math.max(1, items.length) - 16) : 184;
     if (items.length <= capacity) {
       const scale = axisWidth / span;
       const cards = placeCards(items, start - inset / scale, posterWidth / scale, posterWidth, width, 14, 20);

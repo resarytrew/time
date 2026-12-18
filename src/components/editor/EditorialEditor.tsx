@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, ImagePlus, RotateCcw } from 'lucide-react';
 import { editorialLayout, type EditorialEdits, type EditorialStyle } from '../../utils/editorialLayout';
+import { DateEdit } from './ScaleEditor';
+import { orbitDate, orbitLayout } from '../../utils/orbitLayout';
 import { PhotoPicker, Thumbnail, type PhotoSources } from './PosterPhotoPicker';
 
 type Props = PhotoSources & {
@@ -15,6 +17,7 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const savedTop = useRef(0);
   const m = editorialLayout(sources.timeline, style, edits);
+  const orbit = style === 'orbit' ? orbitLayout(sources.timeline, m, edits) : undefined;
   const exhibition = style === 'exhibition',
     atlas = style === 'atlas';
   function back() {
@@ -66,18 +69,31 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
       </label>
     );
   }
+  function swatch(item: { key: string; color: string }, name: string) {
+    return (
+      <input
+        type="color"
+        aria-label={'Цвет · ' + name}
+        value={item.color}
+        onChange={(e) => change({ inks: { ...edits.inks, [item.key]: e.target.value } })}
+      />
+    );
+  }
   function choose(mode: 'all' | 'none' | 'sample') {
     change({
       ...(mode === 'sample' ? { startOnly: true } : {}),
-      entries: Object.fromEntries(
-        m.all.map((s) => [
-          s.key,
-          {
-            ...edits.entries?.[s.key],
-            hidden: mode === 'none' || (mode === 'sample' && ['st_dragon', 'st_tiangong'].includes(s.source.id)),
-          },
-        ]),
-      ),
+      entries: {
+        ...edits.entries,
+        ...Object.fromEntries(
+          m.all.map((s) => [
+            s.key,
+            {
+              ...edits.entries?.[s.key],
+              hidden: mode === 'none' || (mode === 'sample' && ['st_dragon', 'st_tiangong'].includes(s.source.id)),
+            },
+          ]),
+        ),
+      },
     });
   }
   return (
@@ -97,6 +113,7 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
           {...sources}
           heading={picker.label}
           automatic={picker.auto}
+          autoLabel={orbit ? '' : 'Авто'}
           selected={picker.image}
           onBack={back}
           onPick={(url) => {
@@ -126,8 +143,10 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
           {expanded && (
             <div className="poster-scroll" ref={scroll}>
               {field('Заголовок', m.title, (heading) => change({ heading }))}
-              {field('Рубрика', m.rubric, (rubric) => change({ rubric }), 64)}
-              {sources.timeline.stories.some((s) => s.endDate) && (
+              {orbit
+                ? field('Подзаголовок', m.subtitle, (subtitle) => change({ subtitle }), 100)
+                : field('Рубрика', m.rubric, (rubric) => change({ rubric }), 64)}
+              {m.all.some((s) => !s.process && s.source.endDate) && (
                 <label className="editorial-check">
                   <input
                     type="checkbox"
@@ -138,13 +157,65 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
                 </label>
               )}
               {atlas && field('Подзаголовок', m.subtitle, (subtitle) => change({ subtitle }), 500, true)}
-              {style === 'orbit' && (
+              {orbit && (
                 <>
+                  <label className="editorial-check">
+                    <input
+                      type="checkbox"
+                      checked={!!edits.showDates}
+                      onChange={(e) => change({ showDates: e.target.checked })}
+                    />
+                    Все даты в выносках
+                  </label>
+                  <label className="editorial-check">
+                    <input
+                      type="checkbox"
+                      checked={edits.legend !== false}
+                      onChange={(e) => change({ legend: e.target.checked })}
+                    />
+                    Условные обозначения
+                  </label>
+                  {!!orbit.categories.length && <h3>Цвета категорий</h3>}
+                  {orbit.categories.map((c, i) => (
+                    <div className="editorial-check orbit-category" key={c.key}>
+                      {swatch(c, c.title)}
+                      <input
+                        type="text"
+                        aria-label={'Категория ' + (i + 1)}
+                        maxLength={100}
+                        value={edits.entries?.[c.key]?.title ?? c.title}
+                        onChange={(e) => editEntry(c.key, { title: e.target.value })}
+                      />
+                    </div>
+                  ))}
+                  {!!orbit.periods.length && <h3>Периоды · внешнее кольцо</h3>}
+                  {orbit.periods.map((p, i) => (
+                    <div className="editorial-section" key={p.key}>
+                      <div className="editorial-check">
+                        <input
+                          type="checkbox"
+                          aria-label={'Показать период ' + (i + 1)}
+                          checked={!p.hidden}
+                          onChange={() => editEntry(p.key, { hidden: !p.hidden })}
+                        />
+                        {swatch(p, 'период ' + (i + 1))}
+                        {p.date}
+                        {p.hidden ? ' · ' + p.name : ''}
+                      </div>
+                      {!p.hidden &&
+                        field('Период ' + (i + 1), p.title, (title) => editEntry(p.key, { title }), 160)}
+                      {!p.hidden && (
+                        <DateEdit
+                          item={{ kind: 'period', startText: p.startText, endText: p.endText }}
+                          apply={(dates) => editEntry(p.key, { dates })}
+                        />
+                      )}
+                    </div>
+                  ))}
                   <h4>Центральная иллюстрация</h4>
                   {picture({
                     key: 'cover',
                     image: m.cover,
-                    auto: m.coverAuto,
                     label: 'Выбрать центральную иллюстрацию',
                   })}
                   <label className="editorial-check">
@@ -155,12 +226,6 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
                     />
                     В цвете
                   </label>
-                  {m.items.length > 14 && (
-                    <p>
-                      Кругов на плакате — {Math.ceil(m.items.length / 14)}. Чтобы оставить один круг, выберите до
-                      14 записей.
-                    </p>
-                  )}
                 </>
               )}
               {exhibition && (
@@ -229,7 +294,7 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
                 </>
               )}
               <h3>
-                На плакате · {m.items.length} из {m.all.length}
+                {orbit ? 'События и процессы' : 'На плакате'} · {m.items.length} из {m.all.length}
               </h3>
               <div className="poster-choices">
                 <button type="button" onClick={() => choose('all')}>
@@ -244,7 +309,9 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
                   </button>
                 )}
               </div>
-              {!m.items.length && <p role="alert">Выберите хотя бы одно событие или процесс.</p>}
+              {orbit
+                ? orbit.empty && <p role="alert">Выберите событие, процесс или период.</p>
+                : !m.items.length && <p role="alert">Выберите хотя бы одно событие или процесс.</p>}
               {m.all.map((s, i) => (
                 <div className="editorial-section" key={s.key}>
                   <label className="editorial-check">
@@ -263,6 +330,16 @@ export function EditorialEditor({ style, edits, onChange, ...sources }: Props) {
                         {exhibition && picture({ ...s, label: 'Фото — ' + s.name })}
                         {field('Название ' + (i + 1), s.title, (title) => editEntry(s.key, { title }), 200)}
                       </div>
+                      {orbit && (
+                        <DateEdit
+                          item={{
+                            kind: s.process ? 'process' : 'story',
+                            startText: orbitDate(s.source.startDate),
+                            endText: s.source.endDate ? orbitDate(s.source.endDate) : '',
+                          }}
+                          apply={(dates) => editEntry(s.key, { dates })}
+                        />
+                      )}
                       {exhibition && s.image && (
                         <label className="editorial-check">
                           <input
