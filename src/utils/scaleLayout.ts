@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import type { TimelineData, TimelineDate } from '../types/timeline';
 import { astronomicalYear, dateToDecimalYear, yearLabel, yearDate, validDate } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
@@ -14,8 +15,8 @@ function parseScaleDate(input: string) {
   const time = input.trim().match(/,\s*(\d{1,2}):(\d{2})$/);
   if (!time) return parseSmartDateInput(input);
   const date = parseSmartDateInput(input.trim().slice(0, time.index));
-  if (!date?.day) return null;
-  const parsed = { ...date, hour: +time[1], minute: +time[2] };
+  if (!date) return null;
+  const parsed = { ...date, hour: Number(time[1]), minute: Number(time[2]) };
   return validDate(parsed) ? parsed : null;
 }
 export function scaleDates(start: string, end: string, required: boolean) {
@@ -49,12 +50,14 @@ function years(a: number, b: number) {
 }
 function short(d: TimelineDate) {
   const time =
-    d.hour == null ? '' : ', ' + String(d.hour).padStart(2, '0') + ':' + String(d.minute ?? 0).padStart(2, '0');
+    d.hour == null
+      ? ''
+      : ', ' + String(d.hour).padStart(2, '0') + ':' + String(d.minute ?? 0).padStart(2, '0');
   return !d.month
-    ? ''
+    ? time.slice(2)
     : d.day
       ? d.day + ' ' + RUSSIAN_MONTHS_GEN[d.month - 1] + time
-      : RUSSIAN_MONTHS_NOM[d.month - 1];
+      : RUSSIAN_MONTHS_NOM[d.month - 1] + time;
 }
 export function scaleLayout(t: TimelineData, edits: ScaleEdits = {}) {
   const demo = t.isDemo && t.stories.some((s) => s.id === 'st_sputnik');
@@ -153,7 +156,7 @@ export type ScaleRow = ReturnType<typeof scaleRows>[number];
 // Coincident events share one date on the scale. Preserve distinct precision
 // (e.g. a year-only date and January 1st) unless only years are requested.
 export function eventColumns(row: ScaleRow) {
-  const columns: { from: number; label: string; indices: number[] }[] = [];
+  const columns: { from: number; label: string; indices: [number, ...number[]] }[] = [];
   row.events.forEach((e, i) => {
     const label = e.day ? e.date : e.year;
     const previous = columns.at(-1);
@@ -168,13 +171,13 @@ export function eventRows(model: ScaleModel, limit: number, length: number, mini
   if (!Number.isInteger(limit) || limit < 1) throw Error('Укажите число событий на шкале.');
   const rows: ScaleRow[] = [];
   const append = (events: ScaleRow['events']) => {
-    if (!events.length) return;
+    if (!events[0]) return;
     const row = { events, start: Math.floor(events[0].from), end: Math.floor(events.at(-1)!.from) + 1 };
     const cols = eventColumns(row);
-    const span = cols.at(-1)!.from - cols[0].from;
-    const crowded = cols.some((c, i) => i >= 2 && (c.from - cols[i - 2].from) * length < minimum * span);
+    const span = cols.at(-1)!.from - itemAt(cols, 0).from;
+    const crowded = cols.some((c, i) => i >= 2 && (c.from - itemAt(cols, i - 2).from) * length < minimum * span);
     if (crowded || (span === 0 && cols.length > 2)) {
-      const cut = cols[Math.floor(cols.length / 2)].indices[0];
+      const cut = itemAt(cols, Math.floor(cols.length / 2)).indices[0];
       append(events.slice(0, cut));
       append(events.slice(cut));
     } else rows.push(row);
@@ -212,13 +215,27 @@ export function ruler(row: ScaleRow, length: number) {
       for (let month = 2; month <= 12; month++) {
         ticks.push({
           pos: at(dateToDecimalYear({ ...yearDate(y), month })),
-          label: span === 1 ? RUSSIAN_MONTHS_NOM[month - 1].slice(0, 3) : '',
+          label: span === 1 ? itemAt(RUSSIAN_MONTHS_NOM, month - 1).slice(0, 3) : '',
           major: span === 1 || month % 3 === 1,
         });
       }
   }
   return { length, at, ticks };
 }
+// Pack real intervals independently from their captions. Short labels
+// are indexed in the left column of the vertical poster.
+export function verticalTracks(spans: Span[], minimum = 0) {
+  const ends: number[] = [];
+  const items = spans.map((span) => {
+    const center = (span.from + span.until) / 2;
+    let track = ends.findIndex((end) => end <= Math.min(span.from, center - minimum / 2));
+    if (track < 0) track = ends.length;
+    ends[track] = Math.max(span.until, center + minimum / 2);
+    return { span, track };
+  });
+  return { items, count: ends.length };
+}
+
 export function spanTracks(spans: Span[], row: ScaleRow, axis: ReturnType<typeof ruler>) {
   const tracks: { end: number; kind: Span['kind'] }[] = [];
   return spans
@@ -251,4 +268,38 @@ export function spanTracks(spans: Span[], row: ScaleRow, axis: ReturnType<typeof
         inside: width >= room - 0.01 && s.kind === 'period',
       };
     });
+}
+
+export function horizontalSection(section: ScaleRow, w: number, left: number, edge: number) {
+  const chartWidth = w - 2 * left;
+  const run = chartWidth - 2 * edge;
+  // Each row uses a linear scale. For a single instant show the whole year.
+  const start = section.events[0]?.from ?? section.start,
+    last = section.events.at(-1)?.from ?? section.end;
+  const from = last === start ? section.start : start,
+    until = last === start ? section.end : last;
+  const position = (time: number) => edge + (run * (time - from)) / (until - from);
+  const axis = ruler(section, chartWidth);
+  const columns = eventColumns(section);
+  const staged = columns.map((group, i) => ({
+    ...group,
+    lower: !!(i % 2),
+    point: left + position(group.from),
+  }));
+  function side(lower: boolean) {
+    const selected = staged.filter((c) => c.lower === lower);
+    return selected.map((c, i) => ({ ...c, width: Math.min(
+        500,
+        (c.point - 29) * 2,
+        (w - 29 - c.point) * 2,
+        c.point - (selected[i - 1]?.point ?? -Infinity),
+        (selected[i + 1]?.point ?? Infinity) - c.point,
+      ) - 23,
+    }));
+  }
+  const ticks = axis.ticks.flatMap((tick) => {
+    const moment = section.start + (tick.pos / chartWidth) * (section.end - section.start);
+    return moment < from || moment > until ? [] : [{ major: tick.major, pos: left + position(moment) }];
+  });
+  return { upper: side(false), lower: side(true), ticks, points: staged.map((c) => c.point) };
 }

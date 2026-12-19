@@ -1,34 +1,7 @@
 import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import type { User } from 'firebase/auth';
-import { z } from 'zod';
-
-const schema = z.object({
-  uid: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  name: z.string().max(80),
-  storyId: z.string().regex(/^[A-Za-z0-9_-]{0,128}$/),
-  field: z.enum(['', 'title', 'intro', 'body', 'date', 'category', 'other']),
-  year: z.number(),
-  center: z.number(),
-  zoom: z.number().min(1).max(100),
-  cursor: z.boolean(),
-  lane: z.string().max(128),
-});
-export type Peer = z.infer<typeof schema>;
-export const fields = {
-  title: 'заголовок',
-  intro: 'введение',
-  body: 'описание',
-  date: 'дату',
-  category: 'категорию',
-  other: 'событие',
-  '': 'событие',
-};
-export function color(uid: string) {
-  let hash = 0;
-  for (const char of uid) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-  return 'hsl(' + Math.abs((hash * 137) % 360) + ' 73% 44%)';
-}
+import { peerSchema, type Peer } from './peers';
 
 export function presence(user: User, id: string, update: (peers: Peer[]) => void, fail: () => void) {
   const ref = doc(collection(db, 'timelines', id, 'presence'));
@@ -75,7 +48,7 @@ export function presence(user: User, id: string, update: (peers: Peer[]) => void
     (snap) => {
       for (const change of snap.docChanges()) {
         const d = change.doc,
-          parsed = schema.safeParse(d.data());
+          parsed = peerSchema.safeParse(d.data());
         const time = d.get('at')?.toMillis() ?? 0;
         if (change.type === 'removed' || !parsed.success || Date.now() - time >= 55000) {
           bySession.delete(d.id);
@@ -135,7 +108,7 @@ export function presence(user: User, id: string, update: (peers: Peer[]) => void
           onAwarenessChange: ({ states }) => {
             for (const key of bySession.keys()) if (key.startsWith('ws:')) bySession.delete(key);
             for (const state of states) {
-              const peer = schema.safeParse(state.peer);
+              const peer = peerSchema.safeParse(state.peer);
               if (peer.success) bySession.set('ws:' + state.clientId, { peer: peer.data, time: Infinity });
             }
             if (!stopped) emit();

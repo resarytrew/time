@@ -234,7 +234,9 @@ async function atlas(ctx: Context, m: EditorialLayout, photos: Photos) {
           caption.draw(76, photoTop + 348, sub);
         }
         line(592, top + 32, 592, bottom - 32, rule);
-        line(649, top + 50, 649, items[items.length - 1].base + 18, wine, 2.2);
+        const last = items.at(-1);
+        if (!last) continue;
+        line(649, top + 50, 649, last.base + 18, wine, 2.2);
         for (const { base, date, head, note, height: h, s } of items) {
           dot(649, base + 18, 15, paper);
           dot(649, base + 18, 9, wine);
@@ -242,7 +244,7 @@ async function atlas(ctx: Context, m: EditorialLayout, photos: Photos) {
           date.draw(683, base + 48, sub);
           head.draw(850, base, ink);
           note.draw(850, base + head.height + 6, sub);
-          if (s !== items[items.length - 1].s) line(683, base + h - 16, 1384, base + h - 16, rule);
+          if (s !== last.s) line(683, base + h - 16, 1384, base + h - 16, rule);
         }
       }
       line(76, y, 1384, y, ink);

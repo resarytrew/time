@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Story } from '../types/timeline';
@@ -12,10 +13,10 @@ test('groups only the selected events in the target category and supports remova
   const stories = [makeStory('a', 'history'), makeStory('b', 'history'), makeStory('c', 'other'), makeStory('d', 'history')];
   const grouped = groupCategoryStories(stories, 'history', new Set(['a', 'b', 'c']), '  Северная   война  ');
   assert.deepEqual(grouped.map((story) => story.groupName), ['Северная война', 'Северная война', undefined, undefined]);
-  assert.equal(grouped[0].sortKey, stories[0].sortKey);
+  assert.equal(itemAt(grouped, 0).sortKey, itemAt(stories, 0).sortKey);
   const removed = groupCategoryStories(grouped, 'history', new Set(['a']), '');
-  assert.equal(removed[0].groupName, '');
-  assert.equal(removed[1].groupName, 'Северная война');
+  assert.equal(itemAt(removed, 0).groupName, '');
+  assert.equal(itemAt(removed, 1).groupName, 'Северная война');
 });
 
 test('rejects non-string group names and caps their length', () => {

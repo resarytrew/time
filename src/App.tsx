@@ -154,6 +154,8 @@ export default function App() {
           mode={ui.timelinesModalMode}
           user={user}
           timelines={projects.userTimelines}
+          warning={projects.warning}
+          refreshProjects={projects.refreshProjects}
           activeTimelineId={draftTimeline.id}
           onSelectTimeline={projects.handleSelectTimeline}
           onCreateTimeline={projects.handleCreateTimeline}
@@ -166,7 +168,7 @@ export default function App() {
       )}
 
       {pendingAction && (
-        <UnsavedConfirmModal
+        <UnsavedConfirmModal busy={isSaving}
           onSaveAndContinue={saveAndContinue}
           onDiscardAndContinue={discardAndContinue}
           onCancel={cancelPending}

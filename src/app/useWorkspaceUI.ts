@@ -106,14 +106,14 @@ export function useWorkspaceUI(draftTimeline: TimelineData, canEdit: boolean, ha
       window.removeEventListener('keydown', key);
     };
   });
-  const visibleTimeline = {
+  const visibleTimeline = useMemo(() => ({
     ...draftTimeline,
     look: {
       ...draftTimeline.look,
       zoom: viewZoom ?? draftTimeline.look.zoom,
       viewMode: viewerMode ?? draftTimeline.look.viewMode,
     },
-  };
+  }), [draftTimeline, viewZoom, viewerMode]);
   function focusStoryDate(year: number) {
     if (visibleTimeline.look.zoom !== 1) setCenterYear(year);
   }

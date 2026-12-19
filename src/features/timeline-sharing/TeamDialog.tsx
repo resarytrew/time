@@ -1,3 +1,4 @@
+import { proposedStory } from '../../domain/timeline/schemas';
 import { useEffect, useRef, useState } from 'react';
 import {
   collection,
@@ -8,7 +9,6 @@ import {
   limit,
   getDoc,
   deleteDoc,
-  setDoc,
   type Timestamp,
 } from 'firebase/firestore';
 import { QRCodeSVG } from 'qrcode.react';
@@ -19,10 +19,16 @@ import { formatTimelineDate } from '../../utils/dateUtils';
 import { revertVersion } from '../../application/timeline/versions';
 import { decodeTimeline } from '../../infrastructure/validation/timelineSchema';
 import { addTimelineStories } from '../../domain/timeline/timelineOperations';
-import { yearLabel, fromHistoricalYear, toHistoricalYear } from '../../domain/time/calendar';
-import { emptyLesson, type Lesson } from './lesson';
+import {
+  dateToDecimalYear,
+  yearLabel,
+  fromHistoricalYear,
+  toHistoricalYear,
+} from '../../domain/time/calendar';
+import { changeLesson, type LessonChange } from '../../infrastructure/firebase/lesson';
+import { emptyLesson } from './lesson';
 import type { useLive } from './Live';
-import { color, fields } from './presence';
+import { color, fields } from './peers';
 
 type Live = NonNullable<ReturnType<typeof useLive>>;
 type Entry = {
@@ -63,7 +69,13 @@ export default function TeamDialog({ live, close }: { live: Live; close: () => v
   }, []);
   const { draft, room, sync } = w;
   return (
-    <dialog className="team-dialog" role="dialog" aria-label="Совместная работа" ref={dialog} onCancel={close}>
+    <dialog
+      className="team-dialog"
+      role="dialog"
+      aria-label="Совместная работа"
+      ref={dialog}
+      onCancel={close}
+    >
       <header className="team-row">
         <h2>Совместная работа</h2>
         <button aria-label="Закрыть" onClick={close}>
@@ -108,7 +120,8 @@ export default function TeamDialog({ live, close }: { live: Live; close: () => v
           {room.group && (
             <p>
               {room.group.name} ·{' '}
-              {draft.draftTimeline.categories.find((c) => c.id === room.group?.category)?.title || 'Все категории'}{' '}
+              {draft.draftTimeline.categories.find((c) => c.id === room.group?.category)?.title ||
+                'Все категории'}{' '}
               · {yearLabel(room.group.from)} — {yearLabel(room.group.to)}
             </p>
           )}
@@ -215,7 +228,9 @@ function InvitationCode({ live }: { live: Live }) {
           </button>
         </div>
       ) : (
-        <button onClick={() => void onSaveGroupCode(crypto.randomUUID().slice(0, 12))}>Создать код доступа</button>
+        <button onClick={() => void onSaveGroupCode(crypto.randomUUID().slice(0, 12))}>
+          Создать код доступа
+        </button>
       )}
     </details>
   );
@@ -241,6 +256,7 @@ function Versions({ live, close }: { live: Live; close: () => void }) {
   const shown = entries.filter((item) => !uid || item.uid === uid);
   async function restore(entry: Entry) {
     try {
+      const initial = draft.snapshot();
       const parts = await Promise.all(
         Array.from({ length: entry.count - 1 }, (_, i) =>
           getDoc(doc(db, 'timelines', id, 'historyParts', entry.id + '_' + (i + 1))),
@@ -248,6 +264,10 @@ function Versions({ live, close }: { live: Live; close: () => void }) {
       );
       if (parts.some((s) => s.data()?.uid !== entry.uid)) throw new Error();
       const delta = JSON.parse(entry.content + parts.map((s) => s.data()?.content).join(''));
+      if (initial !== draft.snapshot() || initial.isDirty || initial.savedTimeline.id !== id) {
+        setError('Лента изменилась. Проверьте новые правки и повторите восстановление.');
+        return;
+      }
       draft.setDraftTimeline((t) => revertVersion(t, delta));
       close();
     } catch {
@@ -299,8 +319,8 @@ function Versions({ live, close }: { live: Live; close: () => void }) {
           {entry.id === confirm && (
             <>
               <p>
-                Вернуть затронутые объекты к состоянию перед этой правкой? Более поздние изменения этих объектов
-                будут заменены.
+                Вернуть затронутые объекты к состоянию перед этой правкой? Более поздние изменения этих
+                объектов будут заменены.
               </p>
               <button disabled={draft.isDirty} onClick={() => void restore(entry)}>
                 Вернуть прежнюю версию
@@ -319,28 +339,34 @@ function ClassPanel({ live }: { live: Live }) {
   const { lesson } = w.room;
   const t = w.draft.draftTimeline;
   const [error, setError] = useState('');
-  const [pending, setPending] = useState<{ story: Story; name: string; id: string }[]>([]);
+  const [pending, setPending] = useState<{ story?: Story; name: string; id: string }[]>([]);
   const [busy, setBusy] = useState(false);
-  useEffect(
-    () =>
-      onSnapshot(
-        collection(db, 'timelines', t.id, 'proposals'),
-        (s) =>
-          setPending(
-            s.docs.map((d) => ({
-              id: d.id,
-              story: d.get('story'),
-              name: d.get('name'),
-            })),
-          ),
-        () => setError('Предложения недоступны'),
-      ),
-    [t.id],
-  );
-  async function patch(partial: Partial<Lesson>) {
+  useEffect(() => {
+    setPending([]);
+    return onSnapshot(
+      collection(db, 'timelines', t.id, 'proposals'),
+      (s) =>
+        setPending(
+          s.docs.map((d) => {
+            const row = proposedStory.safeParse(d.get('story'));
+            const name: unknown = d.get('name');
+            const story =
+              row.success &&
+              row.data.id === d.id &&
+              row.data.timelineId === t.id &&
+              row.data.authorId === d.get('uid')
+                ? { ...row.data, sortKey: dateToDecimalYear(row.data.startDate) }
+                : undefined;
+            return { id: d.id, story, name: typeof name === 'string' ? name : 'Участник' };
+          }),
+        ),
+      () => setError('Предложения недоступны'),
+    );
+  }, [t.id]);
+  async function patch(change: LessonChange) {
     setError('');
     try {
-      await setDoc(doc(db, 'timelines', t.id, 'lesson', 'current'), { ...lesson, ...partial });
+      await changeLesson(db, t.id, change);
     } catch {
       setError('Не удалось изменить настройки урока');
     }
@@ -350,9 +376,10 @@ function ClassPanel({ live }: { live: Live }) {
     try {
       if (story && !w.draft.savedTimeline.stories.some((s) => s.id === id)) {
         const valid = decodeTimeline({ ...t, stories: [story] }).stories[0];
+        if (!valid || valid.id !== id) throw new Error('Некорректное предложение');
         w.draft.setDraftTimeline((prev) => addTimelineStories(prev, [valid]));
         const saved = await w.handleSave();
-        if (!saved?.stories.some((s) => s.id === id)) throw new Error();
+        if (saved.status !== 'saved' || !saved.timeline.stories.some((s) => s.id === id)) throw new Error();
       }
       await deleteDoc(doc(db, 'timelines', t.id, 'proposals', id));
     } catch {
@@ -366,7 +393,14 @@ function ClassPanel({ live }: { live: Live }) {
       {error && <p role="alert">{error}</p>}
       <div className="team-row">
         <h3>Управление классом</h3>
-        <button className="primary" onClick={() => void patch({ ...emptyLesson, active: !lesson.active })}>
+        <button
+          className="primary"
+          onClick={() =>
+            void patch((current) =>
+              current.active === lesson.active ? { ...emptyLesson, active: !current.active } : {},
+            )
+          }
+        >
           {lesson.active ? 'Завершить урок' : 'Начать урок'}
         </button>
       </div>
@@ -402,8 +436,8 @@ function ClassPanel({ live }: { live: Live }) {
           </button>
           <h3>Группы и задания</h3>
           <p>
-            После создания групп ученики смогут менять события только в пределах своего задания. Годы до нашей эры
-            вводите со знаком минус.
+            После создания групп ученики смогут менять события только в пределах своего задания. Годы до нашей
+            эры вводите со знаком минус.
           </p>
           {Object.entries(lesson.groups).map(([id, g]) => (
             <div key={id} className="team-row">
@@ -414,9 +448,14 @@ function ClassPanel({ live }: { live: Live }) {
               <button
                 aria-label={'Убрать группу ' + g.name}
                 onClick={() => {
-                  const groups = { ...lesson.groups };
-                  delete groups[id];
-                  void patch({ groups });
+                  void patch((current) => {
+                    const groups = { ...current.groups };
+                    delete groups[id];
+                    const assignments = Object.fromEntries(
+                      Object.entries(current.assignments).filter(([, group]) => group !== id),
+                    );
+                    return { groups, assignments };
+                  });
                 }}
               >
                 <X size={14} />
@@ -439,16 +478,17 @@ function ClassPanel({ live }: { live: Live }) {
                 setError('Проверьте название и границы группы');
                 return;
               }
-              void patch({
+              const id = crypto.randomUUID();
+              void patch((current) => ({
                 groups: {
-                  ...lesson.groups,
-                  [crypto.randomUUID()]: {
+                  ...current.groups,
+                  [id]: {
                     ...group,
                     from: fromHistoricalYear(group.from),
                     to: fromHistoricalYear(group.to),
                   },
                 },
-              });
+              }));
               form.reset();
             }}
           >
@@ -487,9 +527,13 @@ function ClassPanel({ live }: { live: Live }) {
               <select
                 aria-label={'Группа · ' + member.displayName}
                 value={lesson.assignments[member.uid] || ''}
-                onChange={(e) =>
-                  void patch({ assignments: { ...lesson.assignments, [member.uid]: e.target.value } })
-                }
+                onChange={(e) => {
+                  const group = e.target.value;
+                  void patch((current) => {
+                    if (group && !current.groups[group]) throw Error('Группа удалена');
+                    return { assignments: { ...current.assignments, [member.uid]: group } };
+                  });
+                }}
               >
                 <option value="">Без группы</option>
                 {Object.entries(lesson.groups).map(([id, g]) => (
@@ -506,13 +550,20 @@ function ClassPanel({ live }: { live: Live }) {
       {pending.map(({ story, name, id }) => (
         <article key={id}>
           <strong>
-            {name} · {story.title}
+            {name} · {story?.title ?? 'Некорректное предложение'}
           </strong>
           <p>
-            {formatTimelineDate(story.startDate)} · {story.intro} {story.body}
+            {story && (
+              <>
+                {formatTimelineDate(story.startDate)} · {story.intro} {story.body}
+              </>
+            )}
           </p>
           <div className="team-row">
-            <button disabled={busy || w.draft.isDirty || w.isSaving} onClick={() => void moderate(id, story)}>
+            <button
+              disabled={!story || busy || w.draft.isDirty || w.isSaving}
+              onClick={() => void moderate(id, story)}
+            >
               Принять
             </button>
             <button disabled={busy} onClick={() => void moderate(id)}>

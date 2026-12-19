@@ -225,7 +225,7 @@ export function Board({ task, events, onExit, onNext }: Props) {
     );
   }
   const message =
-    pair && revealed
+    pair && revealed && sorted[0] && sorted[1]
       ? (selected === null ? '' : correct ? 'Верно! ' : 'Ошибка. ') +
         'Разница — ' +
         difference(sorted[0].startDate, sorted[1].startDate)

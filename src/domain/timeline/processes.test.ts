@@ -1,3 +1,4 @@
+import { itemAt } from '../../utils/array';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBlankTimeline } from '../../data/demoTimeline';
@@ -18,7 +19,7 @@ const war = {
   startDate: yearDate(1700),
   endDate: yearDate(1721),
   description: 'Балтика',
-  categoryId: base.categories[0].id,
+  categoryId: itemAt(base.categories, 0).id,
 };
 const other = { ...war, id: 'other', startDate: yearDate(1701), endDate: yearDate(1714) };
 const timeline = upsertProcess(upsertProcess(base, war), other);
@@ -31,13 +32,13 @@ test('links use ids even for overlapping processes with identical titles and dat
   assert.equal(full.startYear, 1700);
   assert.deepEqual(base.processes, []);
   const moved = changeCategories(full, []);
-  assert.equal(moved.processes[0].categoryId, '');
-  assert.equal(moved.stories[0].processId, war.id);
+  assert.equal(itemAt(moved.processes, 0).categoryId, '');
+  assert.equal(itemAt(moved.stories, 0).processId, war.id);
   const after = removeProcess(full, war.id);
   assert.deepEqual(after.processes, [other]);
-  assert.ok(!('processId' in after.stories[0]));
-  assert.equal(after.stories[1], full.stories[1]);
-  assert.equal(full.stories[0].processId, war.id);
+  assert.ok(!('processId' in itemAt(after.stories, 0)));
+  assert.equal(itemAt(after.stories, 1), itemAt(full.stories, 1));
+  assert.equal(itemAt(full.stories, 0).processId, war.id);
 });
 
 test('moving a process changes every linked category, never its dates or unrelated stories', () => {
@@ -51,12 +52,12 @@ test('moving a process changes every linked category, never its dates or unrelat
   const moved = moveProcess(draft, war.id, category.id);
   assert.deepEqual(upsertProcess(draft, { ...war, categoryId: category.id }), moved);
   assert.deepEqual(draft, before);
-  assert.deepEqual(moved.processes[0], { ...war, categoryId: category.id });
-  assert.equal(moved.processes[1], draft.processes[1]);
+  assert.deepEqual(itemAt(moved.processes, 0), { ...war, categoryId: category.id });
+  assert.equal(itemAt(moved.processes, 1), itemAt(draft.processes, 1));
   for (const [i, s] of draft.stories.entries()) {
     if (s.processId === war.id) {
-      assert.deepEqual(moved.stories[i], { ...s, categoryId: category.id, ...(s.groupName ? { groupName: '' } : {}) });
-    } else assert.equal(moved.stories[i], s);
+      assert.deepEqual(itemAt(moved.stories, i), { ...s, categoryId: category.id, ...(s.groupName ? { groupName: '' } : {}) });
+    } else assert.equal(itemAt(moved.stories, i), s);
   }
   assert.equal(validateTimeline(moved), null);
   assert.deepEqual(
@@ -66,16 +67,16 @@ test('moving a process changes every linked category, never its dates or unrelat
   assert.equal(moveProcess(moved, war.id, category.id), moved);
   assert.equal(moveProcess(moved, war.id, 'missing'), moved);
   assert.equal(moveProcess(moved, 'missing', ''), moved);
-  assert.equal(moveProcess(moved, war.id, '').stories[0].categoryId, '');
-  assert.equal(moveProcess(timeline, war.id, '').processes[0].categoryId, '');
+  assert.equal(itemAt(moveProcess(moved, war.id, '').stories, 0).categoryId, '');
+  assert.equal(itemAt(moveProcess(timeline, war.id, '').processes, 0).categoryId, '');
 });
 
 test('form category changes preserve other edits and permissions, including removal of a category', () => {
   const edit = { ...war, title: 'Война', startDate: yearDate(1698), categoryId: '' };
   const next = upsertProcess(full, edit, false);
-  assert.deepEqual(next.processes[0], edit);
-  assert.equal(next.stories[0].categoryId, '');
-  assert.equal(next.stories[1], full.stories[1]);
+  assert.deepEqual(itemAt(next.processes, 0), edit);
+  assert.equal(itemAt(next.stories, 0).categoryId, '');
+  assert.equal(itemAt(next.stories, 1), itemAt(full.stories, 1));
   assert.equal(next.startYear, full.startYear);
   assert.equal(upsertProcess(full, edit).startYear, 1698);
   assert.equal(upsertProcess(full, { ...war, title: 'Новое название' }).stories, full.stories);
@@ -85,11 +86,11 @@ test('form category changes preserve other edits and permissions, including remo
 test('linking and reparenting from forms inherit the category of the target process', () => {
   const draft = upsertProcess(full, { ...other, categoryId: '' });
   const linked = updateTimelineStory(draft, { ...standalone, processId: war.id });
-  assert.equal(linked.stories[1].categoryId, war.categoryId);
-  const switched = updateTimelineStory(linked, { ...linked.stories[1], processId: other.id });
-  assert.equal(switched.stories[1].categoryId, '');
-  assert.equal(switched.stories[1].sortKey, standalone.sortKey);
-  assert.equal(addTimelineStories(timeline, [{ ...standalone, processId: war.id }]).stories[0].categoryId, war.categoryId);
+  assert.equal(itemAt(linked.stories, 1).categoryId, war.categoryId);
+  const switched = updateTimelineStory(linked, { ...itemAt(linked.stories, 1), processId: other.id });
+  assert.equal(itemAt(switched.stories, 1).categoryId, '');
+  assert.equal(itemAt(switched.stories, 1).sortKey, standalone.sortKey);
+  assert.equal(itemAt(addTimelineStories(timeline, [{ ...standalone, processId: war.id }]).stories, 0).categoryId, war.categoryId);
 });
 
 test('dropping on a band changes membership, never dates, even across lanes', () => {
@@ -129,7 +130,7 @@ test('old projects, local storage and JSON roundtrip, missing and invalid refere
   assert.deepEqual(decodeTimeline(legacy).processes, []);
   assert.deepEqual(sanitizeImportedTimeline(legacy, base, 'guest')?.processes, []);
   assert.deepEqual(decodeTimeline(JSON.parse(JSON.stringify(full))).processes, [war, other]);
-  assert.equal(sanitizeImportedTimeline(full, base, 'guest')?.stories[0].processId, war.id);
+  assert.equal(sanitizeImportedTimeline(full, base, 'guest')?.stories[0]?.processId, war.id);
   for (const processes of [
     [],
     [war, war],
@@ -164,7 +165,7 @@ test('bands clip to viewport and zoom reveals cards without collisions for equal
     cards.forEach((card, i) => {
       assert.ok(card.left >= 0 && card.left + card.size <= width);
       assert.equal(card.anchor, width / 2);
-      if (i && cards[i - 1].row === card.row) assert.ok(cards[i - 1].left + card.size < card.left);
+      if (i && itemAt(cards, i - 1).row === card.row) assert.ok(itemAt(cards, i - 1).left + card.size < card.left);
     });
   }
 });

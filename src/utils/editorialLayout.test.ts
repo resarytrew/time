@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoTimeline } from '../data/demoTimeline';
@@ -18,15 +19,15 @@ test('poster edits apply to the selected template without changing timeline data
     chapterCount: 3,
   });
   assert.equal(atlas.heading, 'Атлас');
-  assert.equal(atlas.items[0].name, 'Спутник');
-  assert.equal(atlas.items[0].note, 'Примечание');
+  assert.equal(itemAt(atlas.items, 0).name, 'Спутник');
+  assert.equal(itemAt(atlas.items, 0).note, 'Примечание');
   assert.equal(
     atlas.items.some((s) => s.key === 'story:st_mir'),
     false,
   );
-  assert.equal(atlas.chapters[0].image, 'photo.jpg');
-  assert.equal(atlas.chapters[0].title, 'Начало');
-  assert.equal(atlas.chapters[0].caption, 'Фото');
+  assert.equal(itemAt(atlas.chapters, 0).image, 'photo.jpg');
+  assert.equal(itemAt(atlas.chapters, 0).title, 'Начало');
+  assert.equal(itemAt(atlas.chapters, 0).caption, 'Фото');
   assert.deepEqual(
     atlas.chapters.flatMap((ch) => ch.group),
     atlas.items,
@@ -48,11 +49,11 @@ test('processes keep their full range and links even when showing only story sta
       endDate: { year: 2000, era: 'AD' },
     },
   ];
-  timeline.stories = [{ ...timeline.stories[0], processId: 'p' }];
+  timeline.stories = [{ ...itemAt(timeline.stories, 0), processId: 'p' }];
   const { items } = editorialLayout(timeline, 'exhibition', { startOnly: true });
-  assert.equal(items[0].year, '12 до н.э.–2000');
-  assert.match(items[1].label, /№ 1/);
-  assert.equal(items[1].end, null);
+  assert.equal(itemAt(items, 0).year, '12 до н.э.–2000');
+  assert.match(itemAt(items, 1).label, /№ 1/);
+  assert.equal(itemAt(items, 1).end, null);
   timeline.stories = [];
   for (const style of ['exhibition', 'atlas', 'orbit'] as const) {
     assert.equal(editorialLayout(timeline, style).range, '12 до н.э.—2000');

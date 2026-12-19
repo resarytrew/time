@@ -107,39 +107,29 @@ function parseParts(raw: string): TimelineDate | null {
     working = working.replace(adRegex, '').trim();
   }
 
-  // Handle leading negative year like "-44"
-  if (/^-\d{1,7}$/.test(working)) {
-    return {
-      year: Math.abs(parseInt(working, 10)),
-      month: null,
-      day: null,
-      era: 'BC',
-    };
-  }
-
   // ISO format: YYYY-MM-DD (also supports 3-4+ digit years like 1066-10-14)
   const isoMatch = working.match(/^(\d{1,7})-(\d{1,2})-(\d{1,2})$/);
   if (isoMatch) {
-    const year = parseInt(isoMatch[1], 10);
-    const month = parseInt(isoMatch[2], 10);
-    const day = parseInt(isoMatch[3], 10);
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
     return { year, month, day, era };
   }
 
   // Slash or dot format: DD/MM/YYYY or DD.MM.YYYY
   const dmyMatch = working.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{1,7})$/);
   if (dmyMatch) {
-    const day = parseInt(dmyMatch[1], 10);
-    const month = parseInt(dmyMatch[2], 10);
-    const year = parseInt(dmyMatch[3], 10);
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
     return { year, month, day, era };
   }
 
   // Month/Year slash or dot: MM/YYYY or MM.YYYY
   const mySlashMatch = working.match(/^(\d{1,2})[/.](\d{1,7})$/);
   if (mySlashMatch) {
-    const month = parseInt(mySlashMatch[1], 10);
-    const year = parseInt(mySlashMatch[2], 10);
+    const month = Number(mySlashMatch[1]);
+    const year = Number(mySlashMatch[2]);
     return { year, month, day: null, era };
   }
 
@@ -149,57 +139,27 @@ function parseParts(raw: string): TimelineDate | null {
     .split(/\s+/)
     .filter(Boolean);
 
-  if (tokens.length === 3) {
-    const t0Num = parseOrdinalNumber(tokens[0]);
-    const t1Month = lookupMonth(tokens[1]);
-    const t2Year = Number(tokens[2]);
-    if (t0Num !== null && t1Month !== null && !Number.isNaN(t2Year)) {
-      return {
-        day: t0Num,
-        month: t1Month,
-        year: Math.abs(t2Year),
-        era,
-      };
-    }
-
-    // MonthName Day Year (e.g. "Oct 14 1066")
-    const m0 = lookupMonth(tokens[0]);
-    const d1 = parseOrdinalNumber(tokens[1]);
-    if (m0 !== null && d1 !== null && !Number.isNaN(t2Year)) {
-      return {
-        day: d1,
-        month: m0,
-        year: Math.abs(t2Year),
-        era,
-      };
-    }
+  const [first,second]=tokens;
+  const last=tokens.at(-1);
+  if (!first || !last || !/^-?\d{1,7}$/.test(last)) return null;
+  if (last.startsWith('-')) {
+    if (adRegex.test(trimmed) && !bcRegex.test(trimmed)) return null;
+    era='BC';
   }
-
-  if (tokens.length === 2) {
-    const m0 = lookupMonth(tokens[0]);
-    const y1 = Number(tokens[1]);
-    if (m0 !== null && !Number.isNaN(y1)) {
-      return { year: Math.abs(y1), month: m0, day: null, era };
-    }
-  }
-
-  // Year only (e.g. "100", "44", "1961")
-  if (/^\d{1,7}$/.test(working)) {
-    return {
-      year: parseInt(working, 10),
-      month: null,
-      day: null,
-      era,
-    };
-  }
-
-  return null;
+  const year=Math.abs(Number(last));
+  if(tokens.length===1) return {year,era,month:null,day:null};
+  const month=lookupMonth(first);
+  if(tokens.length===2 && month!==null) return {year,era,month,day:null};
+  if(tokens.length!==3 || !second) return null;
+  const day=parseOrdinalNumber(month===null?first:second);
+  const namedMonth=month??lookupMonth(second);
+  return day!==null && namedMonth!==null ? {year,era,month:namedMonth,day}:null;
 }
 
 function parseOrdinalNumber(token: string): number | null {
   const m = token.match(/^(\d{1,2})(st|nd|rd|th|-е|-го)?$/i);
   if (!m) return null;
-  return parseInt(m[1], 10);
+  return Number(m[1]);
 }
 
 function lookupMonth(token: string): number | null {

@@ -8,6 +8,8 @@ rules_version = '2';
 // proposals/{storyId}: uid, name, at and proposed story, moderated by owner
 // lesson/current: owner-only writes of flags, groups, assignments and focus
 // version increments on each card or process write. textState is base64 Yjs.
+// deleting=true is an owner-only, irreversible transition to private,
+// read-only cleanup. Only the owner can resume deleting nested documents.
 // timelines/{id} holds metadata and a monotonically increasing revision.
 // stories/{id} and processes/{id} inherit access from that timeline.
 // A process stores id, title, description, categoryId ('' if unset) and two
@@ -31,15 +33,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
+      return id.matches('[A-Za-z0-9_-]{1,128}');
     }
 
     // --- Parent Relational Helpers (Master Gate) ---
@@ -73,12 +67,20 @@ service cloud.firestore {
         && get(editorPath(timelineId, request.auth.uid)).data.role == 'editor';
     }
 
+    function removing(id) {
+      return getTimeline(id).get('deleting', false);
+    }
+
+    function cleaning(id) {
+      return isVerified() && isTimelineOwnerData(getTimeline(id)) && removing(id);
+    }
+
     function canReadTimeline(timelineId) {
       return timelineExists(timelineId) && (
         getTimeline(timelineId).privacy == 'public'
         || getTimeline(timelineId).privacy == 'unlisted'
         || isTimelineOwnerData(getTimeline(timelineId))
-        || (isSignedIn() && exists(editorPath(timelineId, request.auth.uid)))
+        || (isSignedIn() && !removing(timelineId) && exists(editorPath(timelineId, request.auth.uid)))
       );
     }
 
@@ -98,13 +100,12 @@ service cloud.firestore {
     }
 
     function groupAllows(g, s) {
-      let end = s.get('endDate',null) == null ? s.startDate : s.endDate;
+      let start = s.startDate;
+      let end = s.get('endDate',null) == null ? start : s.endDate;
+      let from = start.era == 'AD' ? start.year : 1 - start.year;
+      let to = end.era == 'AD' ? end.year : 1 - end.year;
       return (g.category == '' || s.categoryId == g.category)
-        && s.startDate.era in ['AD','BC'] && end.era in ['AD','BC']
-        && s.startDate.year is int && end.year is int
-        && (s.startDate.era == 'AD' ? s.startDate.year : 1 - s.startDate.year) <= (end.era == 'AD' ? end.year : 1 - end.year)
-        && (s.startDate.era == 'AD' ? s.startDate.year : 1 - s.startDate.year) >= g.from
-        && (end.era == 'AD' ? end.year : 1 - end.year) <= g.to;
+        && from >= g.from && to <= g.to && from <= to;
     }
 
     function assigned(id, story) {
@@ -114,12 +115,28 @@ service cloud.firestore {
     }
 
     function canSubmit(id, story) {
-      return isTimelineOwnerData(getAfter(timelinePath(id)).data)
-        || (!lesson(id).get('review',false) && assigned(id,story));
+      return getAfter(timelinePath(id)).data.ownerId == request.auth.uid || studentMaySubmit(id,story);
+    }
+
+    function studentMaySubmit(id,story) {
+      let l = lesson(id);
+      return (!l.get('review',false) && !l.get('locked',false) && (l.get('groups',{}).size() == 0 ||
+            groupAllows(l.groups[l.assignments[request.auth.uid]], story)));
+    }
+
+    function mayEditStory(id) {
+      return isTimelineOwnerData(getTimeline(id)) || studentMayEdit(id);
+    }
+
+    function studentMayEdit(id) {
+      let l = lesson(id);
+      return (!l.get('locked',false) && (l.get('groups',{}).size() == 0 ||
+          (groupAllows(l.groups[l.assignments[request.auth.uid]], resource.data)
+           && groupAllows(l.groups[l.assignments[request.auth.uid]], request.resource.data))));
     }
 
     function validVersion(data) {
-      return data.version is int && data.version == (resource == null ? 1 : existing().get('version',0)+1);
+      return data.version is int && data.version == (resource == null ? 1 : resource.data.get('version',0)+1);
     }
 
     function signedEntry(data) {
@@ -138,11 +155,49 @@ service cloud.firestore {
         && data.lane is string && data.lane.size() <= 128;
     }
 
-    function validLesson(data) {
+    function validGroup(g) {
+      return g.name.matches('(?s).{1,70}') && g.category.matches('[A-Za-z0-9_-]{0,128}')
+        && g.from is int && g.to is int && g.from <= g.to;
+    }
+
+    function validGroups(groups, offset) {
+      let n = groups.size() - offset;
+      return (n <= 0 || validGroup(groups[offset + 0]))
+        && (n <= 1 || validGroup(groups[offset + 1]))
+        && (n <= 2 || validGroup(groups[offset + 2]))
+        && (n <= 3 || validGroup(groups[offset + 3]))
+        && (n <= 4 || validGroup(groups[offset + 4]))
+        && (n <= 5 || validGroup(groups[offset + 5]))
+        && (n <= 6 || validGroup(groups[offset + 6]))
+        && (n <= 7 || validGroup(groups[offset + 7]))
+        && (n <= 8 || validGroup(groups[offset + 8]))
+        && (n <= 9 || validGroup(groups[offset + 9]))
+        && (n <= 10 || validGroup(groups[offset + 10]))
+        && (n <= 11 || validGroup(groups[offset + 11]))
+        && (n <= 12 || validGroup(groups[offset + 12]))
+        && (n <= 13 || validGroup(groups[offset + 13]))
+        && (n <= 14 || validGroup(groups[offset + 14]));
+    }
+
+    function checkedGroups(id) {
+      return getAfter(/databases/$(database)/documents/timelines/$(id)/checks/lesson).data.at == request.time;
+    }
+
+    function validKeys(keys) {
+      return keys.size() == 0 || (keys.join('').matches('[A-Za-z0-9_-]+')
+        && keys.join('|').matches('[A-Za-z0-9_-]{1,128}([|][A-Za-z0-9_-]{1,128})*'));
+    }
+
+    function validLesson(data, id) {
       return data.keys().hasOnly(['active','locked','review','groups','assignments','focus','zoom','signal'])
         && data.active is bool && data.locked is bool && data.review is bool
         && data.groups is map && data.groups.size() <= 30
         && data.assignments is map && data.assignments.size() <= 200
+        && data.assignments.values().hasOnly(data.groups.keys().concat(['']))
+        && validKeys(data.groups.keys())
+        && validKeys(data.assignments.keys())
+        && validGroups(data.groups.values(), 0)
+        && (data.groups.size() <= 15 || checkedGroups(id))
         && data.focus is number && data.focus >= -2000000 && data.focus <= 2000000
         && data.zoom is number && data.zoom >= 1 && data.zoom <= 100
         && data.signal is string && data.signal.size() <= 64;
@@ -160,9 +215,9 @@ service cloud.firestore {
     // Every story or process mutation participates in the same commit as the parent.
     function canWriteTimelineContent(timelineId) {
       let after = getAfter(timelinePath(timelineId)).data;
-      let previous = timelineExists(timelineId) ? getTimeline(timelineId).get('revision', 0) : 0;
-      return after.revision == previous + 1
-        && (isTimelineOwnerData(after) || isActiveGroupEditor(timelineId, after));
+      let previous = exists(timelinePath(timelineId)) ? get(timelinePath(timelineId)).data.get('revision', 0) : 0;
+      // The mandatory parent mutation already checks owner/editor and lesson permissions.
+      return !after.get('deleting',false) && after.revision == previous + 1;
     }
 
     // --- Entity Validation Blueprints ---
@@ -179,120 +234,317 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidTimeline(data, timelineId) {
-      return data.keys().hasAll([
-          'id', 'ownerId', 'ownerName', 'title', 'intro', 'about', 'introImage',
-          'opensAt', 'startYear', 'endYear', 'privacy', 'groupEditEnabled',
-          'look', 'settings', 'categories', 'periods',
-          'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'ownerId', 'ownerName', 'title', 'intro', 'about', 'introImage',
-          'opensAt', 'startYear', 'endYear', 'privacy', 'groupEditEnabled',
-          'look', 'settings', 'categories', 'periods',
-          'createdAt', 'updatedAt', 'revision', 'timeSystem'
-        ])
-        && data.revision is int && data.revision > 0
-        && data.get('timeSystem', 'astronomical-v1') == 'astronomical-v1'
-        && data.id == timelineId
-        && isValidId(data.id)
-        && isValidId(data.ownerId)
-        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
-        && data.intro is string && data.intro.size() <= 1000
-        && data.about is string && data.about.size() <= 5000
-        && data.introImage is string && data.introImage.size() <= 1000
-        && data.opensAt in ['first', 'last', 'start', 'today']
-        && data.startYear is number && data.startYear >= -1000000 && data.startYear <= 100000
-        && data.endYear is number && data.endYear >= -1000000 && data.endYear <= 100001 && data.endYear > data.startYear
-        && data.privacy in ['public', 'unlisted', 'private']
-        && data.groupEditEnabled is bool
-        && data.look is map && data.look.keys().size() <= 20
-        && data.settings is map && data.settings.keys().size() <= 20
-        && data.categories is list && data.categories.size() <= 20
-        && (data.categories.size() == 0 || data.categories[0] is map)
-        && data.periods is list && data.periods.size() <= 30
-        && (data.periods.size() == 0 || data.periods[0] is map)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+    function finite(n) {
+      // NaN and both infinities fail the subtraction check.
+      return n is number && n - n == 0;
     }
 
-    function validProcessDate(d) {
+    function validUrl(value) {
+      return value.size() <= 1000 && value.matches('(?is)(|https?://.*|/|/[^/].*)');
+    }
+
+    function validLook(v) {
+      return v is map && v.keys().size() <= 20 && v.viewMode in ['2d','3d']
+        && v.layout in ['categories','standard','colored','duration']
+        && v.backgroundColor.matches('^#[0-9a-fA-F]{6}$') && v.primaryColor.matches('^#[0-9a-fA-F]{6}$')
+        && validUrl(v.backgroundImage)
+        && v.spacing in ['compact','normal','wide']
+        && v.zoom is number && v.zoom >= 1 && v.zoom <= 100
+        && v.panel3dAngle is number && v.panel3dAngle >= 35 && v.panel3dAngle <= 75
+        && v.panel3dDepth is number && v.panel3dDepth >= 0.6 && v.panel3dDepth <= 1.6;
+    }
+
+    function validSettings(v) {
+      return v is map && v.keys().size() <= 20 && v.language in ['ru','en']
+        && v.fontFamily in ['manrope','editorial','mono']
+        && v.dateFormat in ['auto','yyyy','MMMM yyyy','dd.MM.yyyy','d MMMM yyyy']
+        && v.showMinimap is bool && v.showZoomControls is bool && v.showSearch is bool
+        && v.show3dButton is bool && v.classicEditor is bool;
+    }
+
+    function validCategory(c) {
+      return isValidId(c.id) && c.title.matches('(?s).{0,120}')
+        && c.color.matches('#[0-9a-fA-F]{6}') && c.get('description','').matches('(?s).{0,400}');
+    }
+
+    function validCategories(items) {
+      let n = items.size();
+      return n <= 10
+        && (n <= 0 || validCategory(items[0]))
+        && (n <= 1 || validCategory(items[1]))
+        && (n <= 2 || validCategory(items[2]))
+        && (n <= 3 || validCategory(items[3]))
+        && (n <= 4 || validCategory(items[4]))
+        && (n <= 5 || validCategory(items[5]))
+        && (n <= 6 || validCategory(items[6]))
+        && (n <= 7 || validCategory(items[7]))
+        && (n <= 8 || validCategory(items[8]))
+        && (n <= 9 || validCategory(items[9]));
+    }
+
+    function validPeriod(p) {
+      return isValidId(p.id) && p.title.matches('(?s).{0,160}')
+        && p.color.matches('#[0-9a-fA-F]{6}') && p.get('description','').matches('(?s).{0,500}')
+        && validPeriodDates(p,false);
+    }
+
+    // Use an impossible id as padding. Projecting ids checks each entry, including
+    // the final one, without repeating a full predicate for every time interval.
+    function categoryIds(items) {
+      let pad = [{'id':''},{'id':''},{'id':''},{'id':''},{'id':''}];
+      let ten = pad.concat(pad);
+      let page = items.concat(ten).concat(ten);
+      return [page[0].id, page[1].id, page[2].id, page[3].id, page[4].id,
+          page[5].id, page[6].id, page[7].id, page[8].id, page[9].id,
+          page[10].id, page[11].id, page[12].id, page[13].id, page[14].id,
+          page[15].id, page[16].id, page[17].id, page[18].id, page[19].id];
+    }
+
+    function uniqueIds(ids, size) {
+      return ids.toSet().difference([''].toSet()).size() == size;
+    }
+
+    function categoryMaps(items) {
+      return items.size() <= 20 && uniqueIds(categoryIds(items), items.size());
+    }
+
+    function periodMaps(items) {
+      let pad = [{'id':''},{'id':''},{'id':''},{'id':''},{'id':''}];
+      let ten = pad.concat(pad);
+      let page = items.concat(ten).concat(ten).concat(ten);
+      let ids = [page[0].id, page[1].id, page[2].id, page[3].id, page[4].id,
+          page[5].id, page[6].id, page[7].id, page[8].id, page[9].id,
+          page[10].id, page[11].id, page[12].id, page[13].id, page[14].id,
+          page[15].id, page[16].id, page[17].id, page[18].id, page[19].id,
+          page[20].id, page[21].id, page[22].id, page[23].id, page[24].id,
+          page[25].id, page[26].id, page[27].id, page[28].id, page[29].id];
+      return items.size() <= 30 && uniqueIds(ids, items.size());
+    }
+
+    function validMedia(m) {
+      return m.id.matches('[A-Za-z0-9_-]{1,128}') && m.type in ['image','video','audio'] && finite(m.index)
+        && validUrl(m.url) && m.caption.matches('(?s).{0,300}') && m.credit.matches('(?s).{0,160}');
+    }
+
+    function mediaMaps(items) {
+      let n = items.size();
+      return n <= 6
+        && (n <= 0 || validMedia(items[0]))
+        && (n <= 1 || validMedia(items[1]))
+        && (n <= 2 || validMedia(items[2]))
+        && (n <= 3 || validMedia(items[3]))
+        && (n <= 4 || validMedia(items[4]))
+        && (n <= 5 || validMedia(items[5]));
+    }
+
+    function distinctMedia(items) {
+      let pad = [{'id':''},{'id':''},{'id':''},{'id':''}];
+      let a = items.concat(pad).concat(pad).concat(pad);
+      return [a[0].id,a[1].id,a[2].id,a[3].id,a[4].id,a[5].id,
+              a[6].id,a[7].id,a[8].id,a[9].id,a[10].id,a[11].id,''].toSet().size() == items.size()+1;
+    }
+
+    function validTags(tags) {
+      let page = tags.concat(['','','','','','','','','','','','','','','']);
+      return tags.size() <= 15
+        && page[0].matches('(?s).{0,40}')
+        && page[1].matches('(?s).{0,40}')
+        && page[2].matches('(?s).{0,40}')
+        && page[3].matches('(?s).{0,40}')
+        && page[4].matches('(?s).{0,40}')
+        && page[5].matches('(?s).{0,40}')
+        && page[6].matches('(?s).{0,40}')
+        && page[7].matches('(?s).{0,40}')
+        && page[8].matches('(?s).{0,40}')
+        && page[9].matches('(?s).{0,40}')
+        && page[10].matches('(?s).{0,40}')
+        && page[11].matches('(?s).{0,40}')
+        && page[12].matches('(?s).{0,40}')
+        && page[13].matches('(?s).{0,40}')
+        && page[14].matches('(?s).{0,40}');
+    }
+
+    function categoriesValid(data) {
+      let items = data.categories;
+      return items is list && categoryMaps(items)
+        && (items.size() <= 3 ? validCategories(items) : validation('categories_'+data.validationId).categories == items);
+    }
+
+    function periodsValid(data) {
+      let items = data.periods;
+      return items is list && (items.size() == 0 ||
+        (periodMaps(items) && validation('periods_'+data.validationId).periods == items));
+    }
+
+    function validListChanges(data, before) {
+      return (data.categories == before.categories || categoriesValid(data))
+        && (data.periods == before.periods || periodsValid(data));
+    }
+
+    function isValidTimeline(data) {
+      // Every required field is also read and type-checked below.
+      return data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'title', 'intro', 'about', 'introImage',
+          'opensAt', 'startYear', 'endYear', 'privacy', 'groupEditEnabled',
+          'look', 'settings', 'categories', 'periods',
+          'createdAt', 'updatedAt', 'revision', 'timeSystem', 'deleting', 'validationId'
+        ])
+        && (data.get('deleting', false) == false ||
+          (data.deleting == true && data.privacy == 'private' && data.groupEditEnabled == false))
+        && isValidId(data.get('validationId','none'))
+        && data.get('timeSystem', 'astronomical-v1') == 'astronomical-v1'
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && data.title.trim().size() > 0 && data.title.size() <= 160
+        && data.intro is string && data.intro.size() <= 1000
+        && data.about is string && data.about.size() <= 5000
+        && validUrl(data.introImage)
+        && data.opensAt in ['first', 'last', 'start', 'today']
+        && data.startYear is int && data.startYear >= ('timeSystem' in data ? -999999 : -1000000) && data.endYear is int && data.endYear <= 100001 && data.endYear > data.startYear
+        && ('timeSystem' in data || data.startYear != -1 || data.endYear != 0)
+        && data.privacy in ['public', 'unlisted', 'private']
+        && data.groupEditEnabled is bool
+        && validLook(data.look)
+        && validSettings(data.settings);
+    }
+
+    function leapYear(y) {
+      return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    }
+
+    // Zero is impossible even in astronomical year 0 (month and day start at 1).
+    // Validate and order in one pass. A missing component starts its period.
+    // Only process end dates cover the rest of the stated day, month or year.
+    function checkedDate(d, end) {
       let m = d.get('month', null);
       let day = d.get('day', null);
       let h = d.get('hour', null);
       let minute = d.get('minute', null);
-      let y = d.era == 'AD' ? d.year : 1 - d.year;
-      let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-      return d is map && d.keys().hasOnly(['year','era','month','day','hour','minute','formatOverride'])
-        && d.era in ['AD', 'BC'] && d.year is int && d.year >= 1
-        && d.year <= (d.era == 'BC' ? 1000000 : 100000)
+      let year = d.era == 'AD' ? d.year : 1 - d.year;
+      return d.keys().hasOnly(['year','era','month','day','hour','minute','formatOverride'])
+        && d.era in ['AD','BC'] && d.year is int && d.year >= 1
+        && year >= -999999 && year <= 100000
         && (m == null || (m is int && m >= 1 && m <= 12))
         && (day == null || (m != null && day is int && day >= 1
-          && day <= (m == 2 ? (leap ? 29 : 28) : (m in [4,6,9,11] ? 30 : 31))))
+          && day <= (m == 2 ? (leapYear(year) ? 29 : 28) : (m in [4,6,9,11] ? 30 : 31))))
         && (h == null || (h is int && h >= 0 && h < 24))
         && (minute == null || (h != null && minute is int && minute >= 0 && minute < 60))
-        && d.get('formatOverride', null) in [null,'auto','yyyy','MMMM yyyy','dd.MM.yyyy','d MMMM yyyy'];
+        && d.get('formatOverride', null) in [null,'auto','yyyy','MMMM yyyy','dd.MM.yyyy','d MMMM yyyy']
+        ? year * 100000000 + (m == null ? (end ? 12 : 1) : m) * 1000000
+          + (day == null ? (end ? 31 : 1) : day) * 10000
+          + (end && day == null ? 2359 :
+            (h == null ? (end ? 23 : 0) : h) * 100 + (minute == null ? (end ? 59 : 0) : minute))
+        : 0;
     }
 
     // Sort partial dates inclusively, without converting historical years to timestamps.
     function dateKey(d, end) {
       let year = d.era == 'AD' ? d.year : 1 - d.year;
+      let partial = end && d.get('day',null) == null;
       return year * 100000000 + (d.get('month',null) == null ? (end ? 12 : 1) : d.month) * 1000000
         + (d.get('day',null) == null ? (end ? 31 : 1) : d.day) * 10000
-        + (d.get('hour',null) == null ? (end ? 23 : 0) : d.hour) * 100
-        + (d.get('minute',null) == null ? (end ? 59 : 0) : d.minute);
+        + (partial || d.get('hour',null) == null ? (end ? 23 : 0) : d.hour) * 100
+        + (partial || d.get('minute',null) == null ? (end ? 59 : 0) : d.minute);
     }
 
-    function isValidProcess(data, processId) {
+    function validPeriodDates(data, inclusive) {
+      let start = checkedDate(data.startDate, false);
+      let end = checkedDate(data.endDate, inclusive);
+      return start != 0 && end != 0 && start <= end;
+    }
+
+    function isValidProcess(data, timelineId, processId) {
       return data.keys().hasOnly(['id','title','description','categoryId','startDate','endDate','version'])
         && validVersion(data)
         && isValidId(processId) && data.id == processId
-        && data.title is string && data.title.size() <= 160 && data.title.matches('.*[^[:space:]].*')
+        && data.title is string && data.title.size() <= 160 && data.title.trim().size() > 0
         && data.description is string && data.description.size() <= 4000
-        && (data.categoryId == '' || isValidId(data.categoryId))
-        && validProcessDate(data.startDate) && validProcessDate(data.endDate)
-        && dateKey(data.startDate, false) <= dateKey(data.endDate, true);
+        && (data.categoryId == '' || (isValidId(data.categoryId)
+          && data.categoryId in categoryIds(getAfter(timelinePath(timelineId)).data.categories)))
+        && validPeriodDates(data, true);
     }
 
-    function validStoryProcess(timelineId, id, story) {
-      let p = getAfter(/databases/$(database)/documents/timelines/$(timelineId)/processes/$(id)).data;
-      let start = dateKey(story.startDate, false);
-      let end = story.get('endDate', null) == null ? start : dateKey(story.endDate, false);
-      return p.id == id && start <= end && start >= dateKey(p.startDate, false)
-        && end <= dateKey(p.endDate, true);
+    // A private page contains only fields checked by the rules below.
+    // get() reads the page as it was before the atomic write deletes it.
+    function validation(page) {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)/validation/$(page)).data.entries;
+    }
+
+    function validRange(row) {
+      return row.start is int && row.end is int && row.start != 0 && row.end != 0 && row.start <= row.end
+        && row.start == checkedDate(row.startDate,false)
+        && row.end == (row.endDate == null ? row.start : checkedDate(row.endDate,false));
+    }
+
+    function inProcess(id, processId, row) {
+      let p = getAfter(/databases/$(database)/documents/timelines/$(id)/processes/$(processId)).data;
+      return isValidId(processId) && p.id == processId
+        && row.start >= dateKey(p.startDate,false) && row.end <= dateKey(p.endDate,true);
+    }
+
+    function checkedRange(id, card) {
+      let row = validation('dates_'+card.validationId)['d_' + card.id];
+      return row.tags == card.tags && row.startDate == card.startDate && row.endDate == card.endDate
+        && (!('processId' in card) || inProcess(id,card.processId,row));
+    }
+
+    function checkedContent(card) {
+      let row = validation('media_'+card.validationId)['m_' + card.id];
+      return row.media == card.media;
+    }
+
+    match /users/{uid}/validation/{page} {
+      // Select the validator by document path before examining merged fields.
+      // Only the named entry can change. List updates extend a verified prefix.
+      function validEntry(data) {
+        let key = data.key;
+        let row = data.entries[key];
+        let before = resource == null ? {} : resource.data.entries;
+        return data.keys().hasOnly(['entries','key','at','chunk']) && data.at == request.time
+          && data.entries.diff(before).affectedKeys().hasOnly([key])
+          && ((page.matches('periods_.*') && key == 'periods' && row is list && row.size() <= 30
+                && row == before.get(key,[]).concat([row[row.size()-1]]) && validPeriod(row[row.size()-1]))
+            || (page.matches('categories_.*') && key == 'categories' && row is list && row.size() <= 20 && row == before.get(key,[]).concat(data.chunk)
+                && validCategories(data.chunk))
+            || (page.matches('dates_.*') && key.matches('d_[A-Za-z0-9_-]{1,128}') && validRange(row) && row.tags is list && validTags(row.tags))
+            || (page.matches('media_.*') && key.matches('m_[A-Za-z0-9_-]{1,128}') && row.media is list && row.media.size() <= 12
+                && row.media == before.get(key,{'media':[]}).media.concat(data.chunk)
+                && mediaMaps(data.chunk) && distinctMedia(row.media)));
+      }
+      allow create: if resource == null && isVerified() && request.auth.uid == uid && validEntry(request.resource.data);
+      allow update: if resource != null && isVerified() && request.auth.uid == uid && validEntry(request.resource.data);
+      allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
     function isValidStory(data, timelineId, storyId) {
-      return data.keys().hasAll([
-          'id', 'timelineId', 'authorId', 'title', 'intro', 'body',
-          'startDate', 'sortKey', 'categoryId', 'tags', 'link', 'media'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'id', 'timelineId', 'authorId', 'title', 'intro', 'body',
           'startDate', 'endDate', 'sortKey', 'categoryId', 'processId', 'groupName', 'tags', 'link', 'media',
-          'createdAt', 'updatedAt','version','textState'
+          'createdAt', 'updatedAt','version','textState','validationId'
         ])
-        && (!('textState' in data) || (data.textState is string && data.textState.size() <= 400000))
+        && (!('textState' in data) || (data.textState.size() <= 400000 && data.textState.matches('[A-Za-z0-9+/]+={0,2}')))
+        && isValidId(data.get('validationId','none'))
         && data.id == storyId
         && isValidId(data.id)
         && data.timelineId == timelineId
         && isValidId(data.authorId)
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.title.size() <= 200 && data.title.trim().size() > 0
         && data.intro is string && data.intro.size() <= 1200
         && data.body is string && data.body.size() <= 12000
-        && data.startDate is map && data.startDate.keys().size() <= 12
-        && (!('endDate' in data) || data.endDate == null || (data.endDate is map && data.endDate.keys().size() <= 12))
-        && data.sortKey is number
-        && data.categoryId is string && data.categoryId.size() <= 128
-        && (!('processId' in data) || (isValidId(data.processId)
-          && validStoryProcess(timelineId, data.processId, data)))
-        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 80))
-        && data.tags is list && data.tags.size() <= 15
-        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
-        && data.link is string && data.link.size() <= 1000
-        && data.media is list && data.media.size() <= 12
-        && (data.media.size() == 0 || data.media[0] is map);
+        && finite(data.sortKey)
+        && data.categoryId.matches('(?s).{0,128}')
+        && data.get('groupName','').matches('(?s).{0,80}')
+        && validUrl(data.link)
+        && (data.get('endDate',null) == null && !('processId' in data) && data.tags.size() <= 4
+          ? checkedDate(data.startDate, false) != 0
+            && (data.tags.size() < 1 || data.tags[0].matches('(?s).{0,40}'))
+            && (data.tags.size() < 2 || data.tags[1].matches('(?s).{0,40}'))
+            && (data.tags.size() < 3 || data.tags[2].matches('(?s).{0,40}'))
+            && (data.tags.size() < 4 || data.tags[3].matches('(?s).{0,40}'))
+          : checkedRange(timelineId,data))
+        && data.tags is list && data.media is list
+        && (data.media.size() <= 1
+          ? (data.media.size() == 0 || validMedia(data.media[0]))
+          : checkedContent(data));
     }
 
     function isValidEditor(data, editorUid) {
@@ -310,7 +562,7 @@ service cloud.firestore {
     function isValidGroupConfig(data) {
       return data.keys().hasAll(['code', 'updatedAt'])
         && data.keys().hasOnly(['code', 'updatedAt'])
-        && data.code is string && data.code.size() >= 4 && data.code.size() <= 32
+        && data.code is string && data.code.size() >= 6 && data.code.size() <= 32 && data.code == data.code.trim()
         && data.updatedAt is timestamp;
     }
 
@@ -323,17 +575,17 @@ service cloud.firestore {
       allow create: if isVerified()
         && isValidId(userId)
         && request.auth.uid == userId
-        && isValidUserProfile(incoming(), userId)
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
       allow update: if isVerified()
         && isValidId(userId)
         && request.auth.uid == userId
-        && isValidUserProfile(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
       allow delete: if isVerified() && isValidId(userId) && request.auth.uid == userId;
     }
 
@@ -341,62 +593,53 @@ service cloud.firestore {
     match /timelines/{timelineId} {
       allow get: if isValidId(timelineId) && (
         (isVerified() && !timelineExists(timelineId))
-        || existing().privacy == 'public'
-        || existing().privacy == 'unlisted'
-        || isTimelineOwnerData(existing())
-        || (isSignedIn() && exists(editorPath(timelineId, request.auth.uid)))
+        || resource.data.privacy == 'public'
+        || resource.data.privacy == 'unlisted'
+        || isTimelineOwnerData(resource.data)
+        || (isSignedIn() && !removing(timelineId) && exists(editorPath(timelineId, request.auth.uid)))
       );
 
       allow list: if (
-        existing().privacy == 'public'
-        || (isSignedIn() && existing().ownerId == request.auth.uid)
+        resource.data.privacy == 'public'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
       );
 
       allow create: if isVerified()
         && isValidId(timelineId)
-        && isValidTimeline(incoming(), timelineId)
-        && incoming().revision == 1
-        && incoming().ownerId == request.auth.uid
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && request.resource.data.id == timelineId && isValidId(request.resource.data.ownerId) && request.resource.data.revision is int
+        && isValidTimeline(request.resource.data) && categoriesValid(request.resource.data) && periodsValid(request.resource.data)
+        && !request.resource.data.get('deleting',false) && request.resource.data.revision == 1
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
 
-      allow update: if isVerified()
-        && isValidId(timelineId)
-        && isValidTimeline(incoming(), timelineId)
-        && incoming().id == existing().id
-        && incoming().revision == existing().get('revision', 0) + 1
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          // Action 1: Owner updates timeline fields
-          (
-            isTimelineOwnerData(existing())
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'ownerName', 'title', 'intro', 'about', 'introImage',
-              'opensAt', 'startYear', 'endYear', 'privacy', 'groupEditEnabled',
-              'look', 'settings', 'categories', 'periods', 'updatedAt','revision','timeSystem'
-            ])
-          )
-          ||
-          // Action 2: Active group editor may update categories/periods only
-          (
-            isActiveGroupEditor(timelineId, existing())
-            && !lesson(timelineId).get('locked',false)
-            && (incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt','revision'])
-              || (freeEdit(timelineId) && incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'periods', 'updatedAt','revision'])))
-          )
-        );
+      function validUpdate(data, before) {
+        let changed = data.diff(before).affectedKeys();
+        let revisionOnly = changed.hasOnly(['revision','updatedAt']);
+        return !before.get('deleting', false)
+          && data.revision is int && data.revision == before.get('revision', 0) + 1
+          && data.updatedAt == request.time
+          && (isTimelineOwnerData(before)
+            ? (revisionOnly || (data.ownerId == before.ownerId && data.id == timelineId && data.id == before.id
+              && data.createdAt == before.createdAt && isValidTimeline(data)
+              && validListChanges(data,before)))
+            : (isActiveGroupEditor(timelineId,before)
+              && (revisionOnly ? !lesson(timelineId).get('locked',false)
+              : (changed.hasOnly(['categories','periods','updatedAt','revision','validationId'])
+                && isValidId(data.get('validationId','none')) && freeEdit(timelineId) && validListChanges(data,before)))));
+      }
+      allow update: if isVerified() && isValidId(timelineId) && validUpdate(request.resource.data,resource.data);
 
       allow delete: if isVerified()
         && isValidId(timelineId)
-        && isTimelineOwnerData(existing());
+        && isTimelineOwnerData(resource.data) && resource.data.get('deleting',false);
 
       match /processes/{processId} {
         allow get, list: if isValidId(timelineId) && canReadTimeline(timelineId);
         allow create, update: if isVerified() && isValidId(timelineId)
           && (isTimelineOwnerData(getAfter(timelinePath(timelineId)).data) || freeEdit(timelineId))
-          && isValidProcess(incoming(), processId) && canWriteTimelineContent(timelineId);
+          && isValidProcess(request.resource.data, timelineId, processId) && canWriteTimelineContent(timelineId);
+        allow delete: if cleaning(timelineId);
         allow delete: if isVerified() && isValidId(timelineId) && isValidId(processId)
           && (isTimelineOwnerData(getTimeline(timelineId)) || freeEdit(timelineId))
           && canWriteTimelineContent(timelineId);
@@ -407,63 +650,79 @@ service cloud.firestore {
         allow get: if isValidId(timelineId) && isValidId(storyId) && canReadTimeline(timelineId);
         allow list: if isValidId(timelineId) && canReadTimeline(timelineId);
 
-        allow create: if isVerified()
-          && validVersion(incoming()) && isValidStory(incoming(), timelineId, storyId)
-          && canSubmit(timelineId,incoming())
-          && incoming().authorId == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && canWriteTimelineContent(timelineId);
+        allow create: if resource == null && isVerified()
+          && validVersion(request.resource.data)
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && canWriteTimelineContent(timelineId)
+          && canSubmit(timelineId,request.resource.data)
+          && isValidStory(request.resource.data, timelineId, storyId);
 
-        allow update: if isVerified()
-          && validVersion(incoming()) && isValidStory(incoming(), timelineId, storyId)
+        allow update: if resource != null && isVerified()
+          && validVersion(request.resource.data)
           && request.resource.data.updatedAt == request.time
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id','timelineId','authorId','createdAt'])
           && canWriteTimelineContent(timelineId)
-          && (isTimelineOwnerData(getTimeline(timelineId)) || freeEdit(timelineId) ||
-            (assigned(timelineId,resource.data) && assigned(timelineId,request.resource.data)));
+          && mayEditStory(timelineId)
+          && isValidStory(request.resource.data, timelineId, storyId);
 
+        allow delete: if cleaning(timelineId);
         allow delete: if isVerified()
           && isValidId(timelineId)
           && isValidId(storyId)
-          && (isTimelineOwnerData(getTimeline(timelineId)) || assigned(timelineId,existing()))
+          && (isTimelineOwnerData(getTimeline(timelineId)) || assigned(timelineId,resource.data))
           && canWriteTimelineContent(timelineId);
+      }
+
+      match /checks/{key} {
+        function remainingGroups() {
+          let room = getAfter(/databases/$(database)/documents/timelines/$(timelineId)/lesson/current).data;
+          return request.resource.data == {'at':request.time} && isTimelineOwnerData(getTimeline(timelineId))
+            && !removing(timelineId) && validGroups(room.groups.values(), 15);
+        }
+        allow create, update: if isVerified() && key == 'lesson' && remainingGroups();
+        allow list, delete: if cleaning(timelineId);
       }
 
       match /lesson/current {
         allow read: if collaborator(timelineId);
-        allow create,update: if isVerified() && isTimelineOwnerData(getTimeline(timelineId)) && validLesson(incoming());
+        allow create,update: if isVerified() && isTimelineOwnerData(getTimeline(timelineId)) && !removing(timelineId) && validLesson(request.resource.data,timelineId);
         allow delete: if isVerified() && isTimelineOwnerData(getTimeline(timelineId));
       }
       match /presence/{session} {
         allow read: if collaborator(timelineId);
-        allow create: if collaborator(timelineId) && isValidId(session) && validPresence(incoming());
-        allow update: if collaborator(timelineId) && existing().uid == request.auth.uid && validPresence(incoming());
-        allow delete: if isVerified() && (isTimelineOwnerData(getTimeline(timelineId)) || existing().uid == request.auth.uid);
+        allow create: if collaborator(timelineId) && !removing(timelineId) && isValidId(session) && validPresence(request.resource.data);
+        allow update: if collaborator(timelineId) && !removing(timelineId) && resource.data.uid == request.auth.uid && validPresence(request.resource.data);
+        allow delete: if isVerified() && (isTimelineOwnerData(getTimeline(timelineId)) || resource.data.uid == request.auth.uid);
       }
       match /comments/{comment} {
         allow read: if collaborator(timelineId);
-        allow create: if collaborator(timelineId) && isValidId(comment)
-          && incoming().keys().hasOnly(['uid','name','at','storyId','text']) && signedEntry(incoming())
-          && isValidId(incoming().storyId) && incoming().text is string && incoming().text.size() > 0
-          && incoming().text.size() <= 1500
-          && exists(/databases/$(database)/documents/timelines/$(timelineId)/stories/$(incoming().storyId));
-        allow delete: if collaborator(timelineId) && (isTimelineOwnerData(getTimeline(timelineId)) || existing().uid == request.auth.uid);
+        allow create: if collaborator(timelineId) && !removing(timelineId) && isValidId(comment)
+          && request.resource.data.keys().hasOnly(['uid','name','at','storyId','text']) && signedEntry(request.resource.data)
+          && isValidId(request.resource.data.storyId) && request.resource.data.text is string && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1500
+          && exists(/databases/$(database)/documents/timelines/$(timelineId)/stories/$(request.resource.data.storyId));
+        allow delete: if collaborator(timelineId) && (isTimelineOwnerData(getTimeline(timelineId)) || resource.data.uid == request.auth.uid);
       }
-      match /{kind}/{entry} {
-        allow read: if kind in ['history','historyParts'] && collaborator(timelineId);
-        allow create: if kind in ['history','historyParts'] && isValidId(entry)
-          && canWriteTimelineContent(timelineId) && validHistory(incoming(),kind=='historyParts');
-        allow delete: if kind in ['history','historyParts'] && isVerified() && isTimelineOwnerData(getTimeline(timelineId));
+      match /history/{entry} {
+        allow read: if collaborator(timelineId);
+        allow create: if isVerified() && isValidId(entry) && canWriteTimelineContent(timelineId) && validHistory(request.resource.data,false);
+        allow delete: if isVerified() && isTimelineOwnerData(getTimeline(timelineId));
+      }
+      match /historyParts/{entry} {
+        allow read: if collaborator(timelineId);
+        allow create: if isVerified() && isValidId(entry) && canWriteTimelineContent(timelineId) && validHistory(request.resource.data,true);
+        allow delete: if isVerified() && isTimelineOwnerData(getTimeline(timelineId));
       }
       match /proposals/{proposal} {
         allow read,delete: if isVerified() && isTimelineOwnerData(getTimeline(timelineId));
-        allow create: if collaborator(timelineId) && isValidId(proposal)
-          && incoming().keys().hasOnly(['uid','name','at','story']) && signedEntry(incoming())
-          && lesson(timelineId).get('review',false) && assigned(timelineId,incoming().story)
-          && incoming().story is map && !incoming().story.keys().hasAny(['textState','version','createdAt','updatedAt']) && incoming().story.id == proposal
-          && incoming().story.timelineId == timelineId && incoming().story.authorId == request.auth.uid
-          && isValidStory(incoming().story,timelineId,proposal);
+        allow create: if collaborator(timelineId) && !removing(timelineId) && isValidId(proposal)
+          && request.resource.data.keys().hasOnly(['uid','name','at','story']) && signedEntry(request.resource.data)
+          && lesson(timelineId).get('review',false) && assigned(timelineId,request.resource.data.story)
+          && request.resource.data.story is map && !request.resource.data.story.keys().hasAny(['textState','version','createdAt','updatedAt']) && request.resource.data.story.id == proposal
+          && request.resource.data.story.timelineId == timelineId && request.resource.data.story.authorId == request.auth.uid
+          && isValidStory(request.resource.data.story,timelineId,proposal);
       }
 
       // 2b. Owner-only Secret Group Edit Config
@@ -479,8 +738,8 @@ service cloud.firestore {
         allow create, update: if isVerified()
           && isValidId(timelineId)
           && configId == 'groupEdit'
-          && isValidGroupConfig(incoming())
-          && incoming().updatedAt == request.time
+          && !removing(timelineId) && isValidGroupConfig(request.resource.data)
+          && request.resource.data.updatedAt == request.time
           && timelineExists(timelineId)
           && isTimelineOwnerData(getTimeline(timelineId));
 
@@ -510,12 +769,12 @@ service cloud.firestore {
           && isValidId(timelineId)
           && isValidId(editorUid)
           && request.auth.uid == editorUid
-          && isValidEditor(incoming(), editorUid)
-          && incoming().joinedAt == request.time
+          && isValidEditor(request.resource.data, editorUid)
+          && request.resource.data.joinedAt == request.time
           && timelineExists(timelineId)
           && getTimeline(timelineId).groupEditEnabled == true
           && exists(groupConfigPath(timelineId))
-          && incoming().joinedWithCode == get(groupConfigPath(timelineId)).data.code;
+          && request.resource.data.joinedWithCode == get(groupConfigPath(timelineId)).data.code;
 
         allow update: if false;
 

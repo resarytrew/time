@@ -78,7 +78,7 @@ export function ProcessesTab({
     }
     setDraft(merged);
     setBaseline(current);
-  }, [current, baseline]);
+  }, [current, baseline, draft]);
   const [open, setOpen] = useState<string[]>(() => processes.slice(0, 1).map((p) => p.id));
   const [highlight, setHighlight] = useState<string | null>(null);
   const tree = useRef<HTMLElement>(null);

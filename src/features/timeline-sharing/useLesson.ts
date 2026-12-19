@@ -1,48 +1,50 @@
+import { loadCloud, subscribeWhenReady } from '../../services/timelineService';
 import { useEffect, useState } from 'react';
-import { doc, onSnapshot, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db } from '../../firebase';
-import { emptyLesson, type Lesson, allowedStory } from './lesson';
+import { allowedStory } from './lesson';
+import { emptyLesson, type Lesson, lessonSchema } from '../../domain/timeline/lesson';
 import type { Story } from '../../types/timeline';
 import type { User } from 'firebase/auth';
 
 export function useLesson(id: string, user: User | null, enabled: boolean, owner: boolean) {
   const [sending, setSending] = useState(false);
-  const [state, setState] = useState<{ id: string; lesson: Lesson } | null>(null);
+  const uid = user?.uid;
+  const [state, setState] = useState<{ id: string; uid?: string; lesson: Lesson } | null>(null);
   useEffect(() => {
     setState(null);
     if (!enabled) return;
-    return onSnapshot(
-      doc(db, 'timelines', id, 'lesson', 'current'),
-      { includeMetadataChanges: true },
-      (snap) => {
-        if (!snap.metadata.fromCache) setState({ id, lesson: (snap.data() as Lesson) ?? emptyLesson });
-      },
+    return subscribeWhenReady(
+      loadCloud(),
+      ({ db, doc, onSnapshot }) =>
+        onSnapshot(
+          doc(db, 'timelines', id, 'lesson', 'current'),
+          { includeMetadataChanges: true },
+          (snap) => {
+            if (snap.metadata.fromCache) return;
+            const result = lessonSchema.safeParse(snap.exists() ? snap.data() : emptyLesson);
+            setState(result.success ? { id, uid, lesson: result.data } : null);
+          },
+          () => setState(null),
+        ),
       () => setState(null),
     );
-  }, [enabled, id, user?.uid]);
-  const lesson = enabled && state?.id === id ? state.lesson : emptyLesson;
+  }, [enabled, id, uid]);
+  const ready = enabled && state?.id === id && state.uid === uid;
+  const lesson = ready ? state.lesson : emptyLesson;
   const student = enabled && !owner;
-  const waiting = student && state?.id !== id;
-  const group = user && lesson.groups[lesson.assignments[user.uid]];
+  const waiting = student && !ready;
+  const assignment = user && lesson.assignments[user.uid];
+  const group = assignment ? lesson.groups[assignment] : undefined;
   const unassigned = student && lesson.active && !!Object.keys(lesson.groups).length && !group;
   const locked = waiting || unassigned || (student && lesson.active && lesson.locked);
   async function propose(stories: Story[]) {
     if (!user || !student || !lesson.active || !lesson.review) throw new Error('Проверка отключена');
     if (sending) throw new Error('Предложение отправляется');
-    const batch = writeBatch(db);
-    for (const story of stories) {
-      if (!allowedStory(lesson, user.uid, story)) throw new Error('Событие за пределами задания группы');
-      const ref = doc(db, 'timelines', id, 'proposals', story.id);
-      batch.set(ref, {
-        story: JSON.parse(JSON.stringify({ ...story, textState: undefined, authorId: user.uid })),
-        uid: user.uid,
-        name: (user.displayName || 'Участник').slice(0, 80),
-        at: serverTimestamp(),
-      });
-    }
     setSending(true);
     try {
-      await batch.commit();
+      if (stories.some((story) => !allowedStory(lesson, user.uid, story)))
+        throw new Error('Событие за пределами задания группы');
+      const { db, submitProposals } = await loadCloud();
+      await submitProposals(db, id, user, stories);
     } finally {
       setSending(false);
     }

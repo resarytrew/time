@@ -31,8 +31,8 @@ export function processCards(stories: Story[], start: number, end: number, width
   const rows = Math.ceil(stories.length / capacity);
   const size = Math.min(240, (room + gap) / Math.ceil(stories.length / rows) - gap);
   // Distribute neighbouring dates over rows to keep stems close to the date pins.
-  const batches: Story[][] = Array.from({ length: rows }, () => []);
-  [...stories].sort((a, b) => a.sortKey - b.sortKey).forEach((story, i) => batches[i % rows].push(story));
+  const batches: Story[][] = [];
+  [...stories].sort((a, b) => a.sortKey - b.sortKey).forEach((story, i) => (batches[i % rows] ??= []).push(story));
   return batches.flatMap((batch, row) =>
     placeCards(batch, start, end - start, width, size, gap, inset).map((card) => ({
       ...card,

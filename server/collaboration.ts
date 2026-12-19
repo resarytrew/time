@@ -1,7 +1,8 @@
 import { Server } from '@hocuspocus/server';
 import type { Firestore, DocumentSnapshot } from 'firebase-admin/firestore';
 import { type Story } from '../src/types/timeline';
-import { allowedStory, emptyLesson, type Lesson } from '../src/features/timeline-sharing/lesson';
+import { lessonSchema } from '../src/domain/timeline/lesson';
+import { allowedStory, emptyLesson } from '../src/features/timeline-sharing/lesson';
 import { storyDoc, applyText } from '../src/application/timeline/sharedText';
 
 type Identity = { uid: string; exp: number; email_verified?: boolean };
@@ -10,11 +11,15 @@ const channel = /^([\w-]{1,128}):(?:presence|story:([\w-]{1,128}))$/;
 
 function authorize(uid: string, docs: DocumentSnapshot[], requiresStory: boolean) {
   const [parent, member, session, card] = docs;
+  if (!parent || !member) return false;
   const owner = parent.data()?.ownerId === uid;
   const story = card?.data() as Story | undefined;
   if (!parent.data()?.groupEditEnabled || (!owner && member.data()?.role !== 'editor')) return false;
   if (!requiresStory) return true;
-  return !!story && (owner || allowedStory((session.data() as Lesson) ?? emptyLesson, uid, story));
+  if (!story || !session) return false;
+  if (owner) return true;
+  const lesson = lessonSchema.safeParse(session.exists ? session.data() : emptyLesson);
+  return lesson.success && allowedStory(lesson.data, uid, story);
 }
 
 // This service deliberately has no Admin write path. Edits use the participant's

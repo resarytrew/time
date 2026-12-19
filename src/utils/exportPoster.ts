@@ -1,3 +1,4 @@
+import { parseRgb } from './posterColor';
 import type { TimelineData } from '../types/timeline';
 import { demoPoster } from '../data/demoPoster';
 import { chronologyPoster } from './chronologyPoster';
@@ -27,7 +28,7 @@ const white = '#f7f9ff';
 
 function accent(color: string) {
   if (!/^#[a-f0-9]{6}$/i.test(color)) return '#b9c9e6';
-  const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const rgb = parseRgb(color);
   const luma = rgb[0] * 0.21 + rgb[1] * 0.72 + rgb[2] * 0.07;
   const mix = Math.max(0, (150 - luma) / (255 - luma || 1));
   return 'rgb(' + rgb.map((c) => Math.round(c + (255 - c) * mix)).join(',') + ')';

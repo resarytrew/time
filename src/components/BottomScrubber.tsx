@@ -1,5 +1,5 @@
 import {useLive} from '../features/timeline-sharing/Live';
-import {color} from '../features/timeline-sharing/presence';
+import {color} from '../features/timeline-sharing/peers';
 import { dateToDecimalYear } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
 import { resizeRange } from '../features/timeline-explorer/timelineGeometry';

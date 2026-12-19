@@ -1,3 +1,4 @@
+import { itemAt } from '../../utils/array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoTimeline, createBlankTimeline } from '../../data/demoTimeline';
@@ -13,7 +14,7 @@ import {
 
 test('story edits recompute sort keys, include end dates, protect identity and never mutate the baseline', () => {
   const timeline = createDemoTimeline();
-  const story = timeline.stories[0];
+  const story = itemAt(timeline.stories, 0);
   const original = structuredClone(timeline);
   const updated = updateTimelineStory(timeline, {
     ...story,
@@ -25,9 +26,9 @@ test('story edits recompute sort keys, include end dates, protect identity and n
   });
   assert.equal(updated.startYear, -43);
   assert.equal(updated.endYear, 2051);
-  assert.equal(updated.stories[0].sortKey, -43);
-  assert.equal(updated.stories[0].timelineId, timeline.id);
-  assert.equal(updated.stories[0].authorId, story.authorId);
+  assert.equal(itemAt(updated.stories, 0).sortKey, -43);
+  assert.equal(itemAt(updated.stories, 0).timelineId, timeline.id);
+  assert.equal(itemAt(updated.stories, 0).authorId, story.authorId);
   assert.deepEqual(timeline, original);
   assert.equal(updateTimelineStory(timeline, { ...story, id: 'missing' }), timeline);
   const invalid = updateTimelineStory(timeline, { ...story, endDate: { year: 1, era: 'AD' } });
@@ -36,9 +37,9 @@ test('story edits recompute sort keys, include end dates, protect identity and n
 test('batch creation, grouping, tags, text and deletion respect selection and existing bounds', () => {
   const t = createBlankTimeline('guest', 'Name');
   const s = {
-    ...createDemoTimeline().stories[0],
+    ...itemAt(createDemoTimeline().stories, 0),
     title: 'A',
-    categoryId: t.categories[0].id,
+    categoryId: itemAt(t.categories, 0).id,
     groupName: 'group',
     endDate: { year: 2100, era: 'AD' as const },
   };
@@ -46,11 +47,11 @@ test('batch creation, grouping, tags, text and deletion respect selection and ex
   assert.equal(added.stories.length, 2);
   assert.equal(added.endYear, 2100);
   const moved = changeCategories(added, []);
-  assert.equal(moved.stories[0].groupName, '');
-  assert.equal(moved.stories[0].categoryId, '');
+  assert.equal(itemAt(moved.stories, 0).groupName, '');
+  assert.equal(itemAt(moved.stories, 0).categoryId, '');
   const tagged = bulkTags(moved, ['second'], ['tag'], false);
-  assert.equal(tagged.stories[0], moved.stories[0]);
-  assert.ok(tagged.stories[1].tags.includes('tag'));
+  assert.equal(itemAt(tagged.stories, 0), itemAt(moved.stories, 0));
+  assert.ok(itemAt(tagged.stories, 1).tags.includes('tag'));
   const edited = replaceTimelineText(tagged, ['second'], 'title', 'A', 'B');
   assert.deepEqual(
     edited.stories.map((s) => s.title),

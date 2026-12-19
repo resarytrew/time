@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankTimeline, createDemoTimeline } from '../data/demoTimeline';
@@ -20,22 +21,22 @@ test('new projects open without stock events and with a working category', () =>
 test('pasted events accept two columns, full dates, years and BC dates', () => {
   const rows = parseEventLines('12 апреля 1961 — Старт\n\n1965-03-18\tВыход в космос\n44 до н.э. – Март\n1969;Луна');
   assert.equal(rows.length, 4);
-  assert.equal(rows[1].number, 3);
-  assert.equal(rows[1].title, 'Выход в космос');
-  assert.equal(rows[2].date?.era, 'BC');
-  assert.equal(rows[3].date?.month, null);
+  assert.equal(itemAt(rows, 1).number, 3);
+  assert.equal(itemAt(rows, 1).title, 'Выход в космос');
+  assert.equal(itemAt(rows, 2).date?.era, 'BC');
+  assert.equal(itemAt(rows, 3).date?.month, null);
   assert.ok(rows.every((r) => !r.error));
 });
 
 test('paste reports malformed input instead of silently changing dates', () => {
   const invalid = parseEventLines('31.02.2026 — День\n29.02.1900 — День\n13.13.2020 — День\nНе дата\n2020 — ');
   assert.ok(invalid.every((r) => r.error));
-  assert.equal(parseEventLines('29.02.2000 — День')[0].error, '');
+  assert.equal(itemAt(parseEventLines('29.02.2000 — День'), 0).error, '');
 });
 
 test('packed rows stay in bounds and keep their date anchors for simultaneous events', () => {
   const events = Array.from({ length: 35 }, (_, i) => ({
-    ...demo.stories[0],
+    ...itemAt(demo.stories, 0),
     id: String(i),
     sortKey: i < 10 ? 0 : i > 20 ? 100 : 42,
   }));
@@ -62,10 +63,10 @@ test('moving a grouped event across tracks removes its group and preserves the t
 });
 
 test('dense secondary layouts do not reuse occupied slots', () => {
-  const events = Array.from({ length: 12 }, (_, i) => ({ ...demo.stories[0], id: String(i) }));
+  const events = Array.from({ length: 12 }, (_, i) => ({ ...itemAt(demo.stories, 0), id: String(i) }));
   const flat = layoutStories2D(events, demo.categories, 1950, 2030, 'standard', 'normal', '#fff');
   assert.equal(new Set(flat.map((s) => s.lane)).size, 12);
-  const gallery = layoutStories3D(events, demo.categories, events[0].sortKey, 80, '#fff');
+  const gallery = layoutStories3D(events, demo.categories, itemAt(events, 0).sortKey, 80, '#fff');
   assert.equal(new Set(gallery.map((s) => s.translateX)).size, gallery.length);
   assert.equal(gallery.filter((s) => s.translateX === 0).length, 1);
   assert.ok(buildAxisColumns(-1_000_000, 100_000).length < 24);
@@ -100,7 +101,7 @@ test('duplicating from a card preserves metadata but assigns independent IDs and
   assert.notEqual(copy.startDate, story.startDate);
   assert.notEqual(copy.tags, story.tags);
   assert.equal(copy.media.length, story.media.length);
-  assert.notEqual(copy.media[0].id, story.media[0].id);
-  assert.equal(copy.media[0].url, story.media[0].url);
+  assert.notEqual(itemAt(copy.media, 0).id, itemAt(story.media, 0).id);
+  assert.equal(itemAt(copy.media, 0).url, itemAt(story.media, 0).url);
   assert.match(copy.title, /копия/);
 });

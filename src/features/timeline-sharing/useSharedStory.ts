@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import type { Story } from '../../types/timeline';
 import {
@@ -30,7 +30,9 @@ export function useSharedStory(story: Story | undefined, update: (s: Story) => v
   const state = useRef<{ doc: Y.Doc; undo: Y.UndoManager } | null>(null);
   const last = useRef<Story | undefined>(undefined);
   const selection = useRef<{ el: Input; start: Y.RelativePosition; end: Y.RelativePosition } | null>(null);
-  useLayoutEffect(() => {
+  const storyId = story?.id;
+  const timelineId = story?.timelineId;
+  const startDocument = useEffectEvent(() => {
     if (!enabled || !story) {
       setPreview(null);
       return;
@@ -63,17 +65,19 @@ export function useSharedStory(story: Story | undefined, update: (s: Story) => v
       undo.destroy();
       doc.destroy();
     };
-  }, [enabled, story?.id]);
+  });
+  // Keep the replica and its undo stack alive across keystrokes.
+  useLayoutEffect(() => startDocument(), [enabled, storyId, timelineId]);
   useEffect(() => {
     const current = state.current;
-    if (!enabled || !url || !current || !story || !user) return;
+    if (!enabled || !url || !current || !storyId || !timelineId || !user) return;
     let cancelled = false,
       disconnect: (() => void) | undefined;
     void import('@hocuspocus/provider').then(({ HocuspocusProvider }) => {
       if (cancelled) return;
       const provider = new HocuspocusProvider({
         url,
-        name: story.timelineId + ':story:' + story.id,
+        name: timelineId + ':story:' + storyId,
         document: current.doc,
         token: () => user.getIdToken(),
         onAuthenticationFailed: () => provider.disconnect(),
@@ -84,7 +88,7 @@ export function useSharedStory(story: Story | undefined, update: (s: Story) => v
       cancelled = true;
       disconnect?.();
     };
-  }, [enabled, story?.id, user]);
+  }, [enabled, storyId, timelineId, user]);
   useLayoutEffect(() => {
     const current = state.current;
     if (!current || !story || story === last.current) return;

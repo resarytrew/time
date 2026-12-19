@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -106,8 +107,8 @@ test('mediaUtils selects lowest-index image as primary and parses YouTube/Vimeo/
 
   const segs = parseInlineLinks('Читайте [подробнее](https://example.com) здесь.');
   assert.equal(segs.length, 3);
-  assert.equal(segs[1].type, 'link');
-  assert.equal(segs[1].href, 'https://example.com');
+  assert.equal(itemAt(segs, 1).type, 'link');
+  assert.equal(itemAt(segs, 1).href, 'https://example.com');
 });
 
 test('timelineMath builds non-overlapping lanes, 3D projection, and valid CSV', () => {
@@ -153,11 +154,11 @@ test('timelineMath builds non-overlapping lanes, 3D projection, and valid CSV', 
 
   const placed2D = layoutStories2D(stories, cats, 1957, 1970, 'standard', 'normal', '#7c5cbf');
   assert.equal(placed2D.length, 2);
-  assert.notEqual(placed2D[0].lane, placed2D[1].lane, 'Close stories must separate into distinct vertical lanes');
+  assert.notEqual(itemAt(placed2D, 0).lane, itemAt(placed2D, 1).lane, 'Close stories must separate into distinct vertical lanes');
 
   const placed3D = layoutStories3D(stories, cats, 1961.2, 10, '#7c5cbf');
   assert.equal(placed3D.length, 2);
-  assert.ok(placed3D[0].scale > 0.3 && placed3D[1].scale > 0.3);
+  assert.ok(itemAt(placed3D, 0).scale > 0.3 && itemAt(placed3D, 1).scale > 0.3);
 
   const tl: TimelineData = {
     id: 't1',

@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import type { DateFormatPreset, HistoricalProcess, Story, TimelineData } from '../types/timeline';
 import { dateToDecimalYear, yearLabel } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
@@ -75,13 +76,15 @@ export function posterRange(stories: Story[], processes: HistoricalProcess[] = [
 
 export function posterLanes(timeline: TimelineData) {
   const { start, span } = posterRange(timeline.stories, timeline.processes);
-  const groups = [...timeline.categories, { id: '', title: 'Без категории', color: '#adc1de' }].map((c) => ({
+  const groups = timeline.categories.map((c) => ({
     ...c,
     stories: [] as Story[],
     processes: [] as HistoricalProcess[],
   }));
+  const fallback = { id: '', title: 'Без категории', color: '#adc1de', stories: [] as Story[], processes: [] as HistoricalProcess[] };
+  groups.push(fallback);
   const lanes = new Map(groups.map((c) => [c.id, c]));
-  const laneFor = (id: string) => lanes.get(id) ?? groups[groups.length - 1];
+  const laneFor = (id: string) => lanes.get(id) ?? fallback;
   const parents = new Map(timeline.processes.map((p) => [p.id, p]));
   for (const p of timeline.processes) laneFor(p.categoryId).processes.push(p);
   for (const story of timeline.stories) {
@@ -105,7 +108,7 @@ export function posterLanes(timeline: TimelineData) {
           cards.some(
             ({ left, anchor }, j) =>
               Math.abs(left + width / 2 - anchor) > width * 1.1 ||
-              (j > 0 && anchor - cards[j - 1].anchor < (category.processes.length ? 39 : 18)),
+              (j > 0 && anchor - itemAt(cards, j - 1).anchor < (category.processes.length ? 39 : 18)),
           )
         ) {
           count--;
@@ -150,7 +153,7 @@ export function posterChapters(timeline: TimelineData) {
       Math.floor(((i + 1) * sections.length) / count),
     );
     const group = parts.flatMap((s) => s.stories);
-    const first = parts[0];
+    const first = itemAt(parts, 0);
     const last = Math.max(...parts.map((p) => p.end));
     const single = parts.length === 1 ? first.process : undefined;
     const period = timeline.periods.find(
@@ -204,7 +207,7 @@ export function magazineLayout(timeline: TimelineData, edits: MagazineEdits = {}
       const title = edits.titles?.[i]?.trim() || chapter.title;
       const sections = chapter.sections.map((section, index) => {
         const name = timeline.categories.find((c) => c.id === section.categoryId)?.title;
-        const repeated = index > 0 && chapter.sections[index - 1].categoryId === section.categoryId;
+        const repeated = index > 0 && chapter.sections[index - 1]?.categoryId === section.categoryId;
         return { ...section, category: repeated || name === title ? undefined : name };
       });
       return { ...chapter, sections, defaultTitle: chapter.title, title, photos: images(i, chapter.photos) };

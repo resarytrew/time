@@ -92,6 +92,7 @@ export function Worksheet({ task, events, title, blanks, settings, onBack }: Pro
   useLayoutEffect(() => {
     const sheet = measure.current!;
     const [head, ...lines] = Array.from(sheet.children);
+    if (!head) return;
     const styles = getComputedStyle(sheet);
     const height =
       sheet.getBoundingClientRect().height -

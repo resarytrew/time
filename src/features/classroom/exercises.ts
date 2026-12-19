@@ -25,7 +25,10 @@ export function shuffle<T>(input: readonly T[], random = Math.random) {
   const values = [...input];
   for (let i = values.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
-    [values[i], values[j]] = [values[j], values[i]];
+    const a = values[i], b = values[j];
+    if (a === undefined || b === undefined) continue;
+    values[i] = b;
+    values[j] = a;
   }
   return values;
 }
@@ -38,14 +41,18 @@ export function chronological(stories: Story[]) {
 }
 export function ambiguous(stories: Story[]) {
   const sorted = chronological(stories);
-  return sorted.some((s, i) => i > 0 && start(s) < end(sorted[i - 1]) - 1e-9);
+  return sorted.some((s, i) => {
+    const previous = sorted[i - 1];
+    return previous !== undefined && start(s) < end(previous) - 1e-9;
+  });
 }
 
 // Earliest finishing interval first gives the maximum number of distinct starts.
 export function distinctPool(stories: Story[]) {
   const pool: Story[] = [];
   for (const story of [...stories].sort((a, b) => end(a) - end(b))) {
-    if (!pool.length || start(story) >= end(pool[pool.length - 1]) - 1e-9) pool.push(story);
+    const previous = pool.at(-1);
+    if (!previous || start(story) >= end(previous) - 1e-9) pool.push(story);
   }
   return pool;
 }
@@ -66,7 +73,8 @@ export function sample(stories: Story[], count: number, task: Task, previous: St
 
 export function relocate<T>(items: T[], from: number, to: number) {
   const copy = [...items];
-  copy.splice(to, 0, copy.splice(from, 1)[0]);
+  if (from < 0 || from >= items.length) return copy;
+  copy.splice(to, 0, ...copy.splice(from, 1));
   return copy;
 }
 
@@ -75,18 +83,20 @@ export function initialSlots(task: BoardTask, sorted: Story[], random = Math.ran
   if (task === 'mistake') {
     const from = Math.floor(random() * sorted.length);
     const targets = sorted.map((_, i) => i).filter((i) => Math.abs(i - from) >= 2);
-    return relocate(sorted, from, targets[Math.floor(random() * targets.length)]);
+    const to = targets[Math.floor(random() * targets.length)];
+    return to === undefined ? [...sorted] : relocate(sorted, from, to);
   }
   if (task === 'earlier') return shuffle(sorted, random);
   const cards = shuffle(sorted, random);
-  if (cards.every((card, i) => card === sorted[i])) cards.push(cards.shift()!);
+  if (cards.every((card, i) => card === sorted[i])) cards.push(...cards.splice(0, 1));
   return [...Array(sorted.length).fill(null), ...cards];
 }
 export function place(slots: Slot[], from: number, to: number, task: BoardTask) {
   if (from === to || !slots[from] || to < 0 || to >= slots.length) return slots;
   if (task === 'mistake') return relocate(slots, from, to);
   const copy = [...slots];
-  [copy[from], copy[to]] = [copy[to], copy[from]];
+  copy[from] = slots[to] ?? null;
+  copy[to] = slots[from];
   return copy;
 }
 

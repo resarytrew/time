@@ -1,26 +1,20 @@
-import { doc, collection, onSnapshot } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { loadCloud, subscribeWhenReady } from '../../services/timelineService';
 import { useEffect, useState } from 'react';
-import { type User } from 'firebase/auth';
-import { removeTimelineEditor, saveGroupEditCode } from '../../services/timelineService';
-import type { TimelineData, TimelineEditorMember } from '../../types/timeline';
+import type { WorkspaceContext } from '../../app/workspaceTypes';
+import type { TimelineEditorMember } from '../../types/timeline';
 
+import { invitationCode } from '../../domain/timeline/schemas';
+import { memberSchema } from '../../infrastructure/validation/timelineSchema';
 import { isLocalOnlyTimeline } from './access';
 export function useSharing(
   {
     user,
-    draft: { draftTimeline },
+    draft: { draftTimeline, snapshot, session },
     ui: { activeTab },
     showToast,
     reportError,
-  }: {
-    user: User | null;
-    draft: { draftTimeline: TimelineData };
-    ui: { activeTab: string };
-    showToast: (message: string) => void;
-    reportError: (error: unknown, fallback: string) => void;
-  },
-  handleSave: () => Promise<TimelineData | null>,
+  }: Omit<WorkspaceContext, 'ui'> & { ui: { activeTab: string } },
+  handleSave: () => Promise<import('../../application/timeline/projects').SaveResult>,
 ) {
   const [groupCode, setGroupCode] = useState('');
   const [editors, setEditors] = useState<TimelineEditorMember[]>([]);
@@ -38,22 +32,39 @@ export function useSharing(
     ) {
       return;
     }
-    const parent = doc(db, 'timelines', draftTimeline.id);
-    const config = onSnapshot(
-      doc(parent, 'config/groupEdit'),
-      (s) => setGroupCode(s.data()?.code || ''),
-      () => setGroupCode(''),
+    return subscribeWhenReady(
+      loadCloud(),
+      ({ db, doc, collection, onSnapshot }) => {
+        const parent = doc(db, 'timelines', draftTimeline.id);
+        const config = onSnapshot(
+          doc(parent, 'config/groupEdit'),
+          (s) => setGroupCode(invitationCode.safeParse(s.data()?.code).data ?? ''),
+          () => setGroupCode(''),
+        );
+        const roster = onSnapshot(
+          collection(parent, 'editors'),
+          (s) =>
+            setEditors(
+              s.docs.flatMap((d) => {
+                const result = memberSchema.safeParse(d.data());
+                return result.success ? [result.data] : [];
+              }),
+            ),
+          () => setEditors([]),
+        );
+        return () => {
+          config();
+          roster();
+        };
+      },
+      () => {
+        setEditors([]);
+        setGroupCode('');
+        showToast('Не удалось загрузить список участников.');
+      },
     );
-    const roster = onSnapshot(
-      collection(parent, 'editors'),
-      (s) => setEditors(s.docs.map((d) => d.data() as TimelineEditorMember)),
-      () => setEditors([]),
-    );
-    return () => {
-      config();
-      roster();
-    };
   }, [
+    showToast,
     user,
     activeTab,
     draftTimeline.groupEditEnabled,
@@ -67,11 +78,12 @@ export function useSharing(
       let timelineId = draftTimeline.id;
       if (isLocalOnlyTimeline(draftTimeline)) {
         const saved = await handleSave();
-        if (!saved) return;
-        timelineId = saved.id;
+        if (saved.status !== 'saved') return;
+        timelineId = saved.timeline.id;
       }
+      const { saveGroupEditCode } = await loadCloud();
       await saveGroupEditCode(timelineId, code);
-      setGroupCode(code);
+      if (snapshot().session !== session || snapshot().savedTimeline.id !== timelineId) return;
       showToast('Секретный код группового редактирования обновлён');
     } catch (err) {
       reportError(err, 'Не удалось сохранить код группового редактирования.');
@@ -79,8 +91,9 @@ export function useSharing(
   }
   async function onRemoveEditor(uid: string) {
     try {
-      setGroupCode(await removeTimelineEditor(draftTimeline.id, uid));
-      setEditors((prev) => prev.filter((e) => e.uid !== uid));
+      const { removeTimelineEditor } = await loadCloud();
+      await removeTimelineEditor(draftTimeline.id, uid);
+      if (snapshot().session !== session) return;
       showToast('Участник удалён. Код и QR-приглашение обновлены.');
     } catch (err) {
       reportError(err, 'Не удалось удалить участника.');

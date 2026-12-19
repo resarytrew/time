@@ -1,85 +1,38 @@
-import { useEffectEvent, useEffect, useMemo, useState } from 'react';
+import { useProjectLink, syncTimelineUrl } from './useProjectLink';
+import { validateTimeline } from '../domain/timeline/timelineValidation';
+import { navigationRequests } from '../application/timeline/navigation';
+import { useProjectList } from './useProjectList';
+import { useEffectEvent, useRef, useLayoutEffect, useMemo, useState } from 'react';
 import { createTimeline, openProject } from '../application/timeline/projects';
 import { createDemoTimeline } from '../data/demoTimeline';
 import {
   deleteLocalTimeline,
-  deleteTimelineFromFirestore,
-  fetchTimelineWithStories,
-  fetchUserTimelines,
-  joinTimelineAsEditor,
+  loadCloud,
   loadLocalTimelines,
   saveLocalTimeline,
   saveTimelineToFirestore,
-  syncUserProfile,
 } from '../services/timelineService';
 import type { TimelineData } from '../types/timeline';
 import { isLocalOnlyTimeline } from '../features/timeline-sharing/access';
 import { computeInitialCenterYear } from '../features/timeline-explorer/timelineGeometry';
 import type { WorkspaceContext } from './workspaceTypes';
 
-export function syncTimelineUrl(timelineId: string | null) {
-  if (typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
-  if (timelineId && timelineId !== 'demo_space_history') {
-    url.searchParams.set('timeline', timelineId);
-  } else {
-    url.searchParams.delete('timeline');
-  }
-  const next = `${url.pathname}${url.search}${url.hash}`;
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (next !== current) {
-    window.history.replaceState({}, '', next);
-  }
-}
-export function useInitialProject() {
-  const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const isEmbedMode = params.get('embed') === '1';
-  const requestedTimelineId = params.get('timeline');
-
-  const initialDemo = useMemo(() => {
-    const locals = loadLocalTimelines();
-    if (requestedTimelineId) {
-      const match = locals.find((t) => t.id === requestedTimelineId);
-      if (match) return match;
-    }
-    const savedDemo = locals.find((t) => t.id === 'demo_space_history');
-    return savedDemo || createDemoTimeline();
-  }, [requestedTimelineId]);
-  return { initialDemo, requestedTimelineId, isEmbedMode };
-}
-
 export function useProjects(
   {
     user,
-    draft: { draftTimeline, savedTimeline, activateDraft, snapshot, isDirty },
+    draft: { activateDraft, snapshot, receive },
     ui: { setCenterYear, setSelectedStoryId, setModalStoryId, setActiveTab },
     reportError,
     showToast,
   }: WorkspaceContext,
   authReady: boolean,
   requestedTimelineId: string | null,
-  runWithUnsavedGuard: (action: () => Promise<void>) => void,
+  runWithUnsavedGuard: (action: () => Promise<void>, cancel?: () => void) => void,
   authVersion: number,
 ) {
-  const [invite, setInvite] = useState(() => {
-    const code = new URLSearchParams(location.hash.slice(1)).get('join');
-    return code && requestedTimelineId && /^[a-zA-Z0-9_-]{1,128}$/.test(requestedTimelineId) && code.length <= 32
-      ? { id: requestedTimelineId, code }
-      : null;
-  });
-  const [invited] = useState(!!invite);
-  function closeInvite() {
-    setInvite(null);
-    const url = new URL(location.href);
-    url.hash = '';
-    history.replaceState({}, '', url);
-    syncTimelineUrl(snapshot().history.current.id);
-  }
-  const [userTimelines, setUserTimelines] = useState<TimelineData[]>(() => {
-    const locals = loadLocalTimelines();
-    const hasDemo = locals.some((t) => t.id === 'demo_space_history');
-    return hasDemo ? locals : [createDemoTimeline(), ...locals];
-  });
+  const list = useProjectList({ user, showToast }, authReady, authVersion);
+  const requests = useMemo(() => navigationRequests(snapshot), [snapshot]);
+  useLayoutEffect(() => () => requests.invalidate(), [requests, user?.uid]);
   const [saveStatusText, setSaveStatusText] = useState('Сохранено');
 
   function activate(timeline: TimelineData, revision: number | null, status?: string) {
@@ -90,210 +43,154 @@ export function useProjects(
     if (status) setSaveStatusText(status);
     syncTimelineUrl(timeline.id);
   }
-  const openLinked = useEffectEvent(activate);
-  const restoreLocal = useEffectEvent((locals: TimelineData[]) => {
-    if (!isLocalOnlyTimeline(savedTimeline))
-      activate(locals.find((t) => t.id === 'demo_space_history') || createDemoTimeline(), null);
+
+  const restoreLocal = useEffectEvent(() => {
+    if (!isLocalOnlyTimeline(snapshot().savedTimeline)) {
+      const demo = loadLocalTimelines().find((t) => t.id === 'demo_space_history') ?? createDemoTimeline();
+      activate(demo, null, 'Сохранено локально');
+    }
   });
-  useEffect(() => {
-    if (!authReady) return;
-    let cancelled = false;
-    if (user) {
-      if (!user.emailVerified) {
-        const locals = loadLocalTimelines();
-        setUserTimelines([
-          createDemoTimeline(),
-          ...locals.filter((item) => !item.isDemo && item.ownerId === 'guest'),
-        ]);
+  const previousUser = useRef(user?.uid);
+  useLayoutEffect(() => {
+    const previous = previousUser.current;
+    previousUser.current = user?.uid;
+    if (authReady && previous && previous !== user?.uid) restoreLocal();
+  }, [authReady, user?.uid]);
+
+  async function openCloud(id: string, code?: string) {
+    const request = requests.begin();
+    try {
+      const cloud = await loadCloud();
+      if (!request.current()) return 'Переход отменён.';
+      if (code) {
+        if (!user?.emailVerified) return 'Подтвердите адрес электронной почты.';
+        await cloud.joinTimelineAsEditor(id, code, user);
+        if (!request.current()) return 'Переход отменён.';
+      }
+      const full = await openProject(cloud.fetchTimelineWithStories, id);
+      if (!request.current()) return 'Переход отменён.';
+      if (!full) return 'Лента не найдена или недоступна.';
+      if (snapshot().savedTimeline.id === id && snapshot().serverRevision !== null) {
+        receive(full.timeline, full.revision);
+      } else {
+        if (!request.canReplace()) return 'Лента изменилась во время загрузки. Переход отменён.';
+        activate(full.timeline, full.revision, 'Сохранено в облаке');
+      }
+      if (code) showToast('Вы присоединились к групповому редактированию!');
+      return null;
+    } catch {
+      if (!request.current()) return 'Переход отменён.';
+      return code
+        ? 'Не удалось присоединиться. Проверьте ID, код и доступ.'
+        : 'Не удалось открыть ленту. Проверьте доступ и подключение.';
+    }
+  }
+  const link = useProjectLink(authReady, requestedTimelineId, snapshot, openCloud, showToast);
+
+  function handleSelectTimeline(tl: TimelineData) {
+    runWithUnsavedGuard(async () => {
+      if (isLocalOnlyTimeline(tl)) {
+        requests.invalidate();
+        const latest = loadLocalTimelines().find((t) => t.id === tl.id);
+        if (!latest && !tl.isDemo) {
+          showToast('Лента недоступна. Список будет обновлён.');
+          void list.refreshProjects();
+          return;
+        }
+        activate(latest ?? createDemoTimeline(), null, 'Сохранено локально');
         return;
       }
-      const nextUser = user;
-      void (async () => {
-        try {
-          await syncUserProfile(nextUser);
-          const cloudList = await fetchUserTimelines(nextUser.uid);
-          const demo = createDemoTimeline();
-          const locals = loadLocalTimelines().filter(
-            (t) => !t.isDemo && t.id !== 'demo_space_history' && t.ownerId === 'guest',
-          );
-          const mergedLocals = locals.filter((l) => !cloudList.some((c) => c.id === l.id));
-          if (!cancelled) setUserTimelines([demo, ...cloudList, ...mergedLocals]);
-        } catch (err) {
-          console.error('Failed to sync user profile or timelines:', err);
-        }
-      })();
-    } else {
-      const locals = loadLocalTimelines();
-      const hasDemo = locals.some((t) => t.id === 'demo_space_history');
-      setUserTimelines(hasDemo ? locals : [createDemoTimeline(), ...locals]);
-      restoreLocal(locals);
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, user, authVersion]);
-  // Load shared cloud timeline if ?timeline=ID is in URL
-  useEffect(() => {
-    if (invited || !authReady || !requestedTimelineId || requestedTimelineId === 'demo_space_history') {
-      return;
-    }
-    // If it was found locally, initial state already loaded it.
-    const localMatch = loadLocalTimelines().some((t) => t.id === requestedTimelineId);
-    if (localMatch) return;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const fetched = await openProject(fetchTimelineWithStories, requestedTimelineId);
-        if (cancelled) return;
-        if (fetched) {
-          openLinked(fetched.timeline, fetched.revision);
-        } else {
-          showToast('Шкала по ссылке не найдена или недоступна.');
-          syncTimelineUrl(null);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error('Could not load requested timeline:', err);
-          showToast('Не удалось загрузить шкалу по ссылке.');
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, requestedTimelineId, showToast]);
-  const handleSelectTimeline = (tl: TimelineData) => {
-    runWithUnsavedGuard(async () => {
-      try {
-        if (isLocalOnlyTimeline(tl)) {
-          const loaded = tl.isDemo && tl.stories.length === 0 ? createDemoTimeline() : tl;
-          activate(loaded, null, 'Сохранено локально');
-          return;
-        }
-
-        if (!user) {
-          activate(tl, null, 'Только просмотр');
-          return;
-        }
-
-        const full = await openProject(fetchTimelineWithStories, tl.id);
-        if (!full) {
-          showToast('Шкала не найдена или у вас нет доступа.');
-          return;
-        }
-        activate(full.timeline, full.revision, 'Сохранено в облаке');
-      } catch (err) {
-        reportError(err, 'Не удалось открыть выбранную шкалу.');
-      }
+      const message = await openCloud(tl.id);
+      if (message) showToast(message);
     });
-  };
+  }
 
-  const handleCreateTimeline = (title: string, startYear: number, endYear: number) => {
+  function handleCreateTimeline(title: string, startYear: number, endYear: number) {
     if (user && !user.emailVerified) {
       showToast('Подтвердите адрес электронной почты, прежде чем создавать облачные ленты.');
       return;
     }
     runWithUnsavedGuard(async () => {
-      const initial = snapshot();
+      const request = requests.begin();
       const created = createTimeline(user, title, startYear, endYear);
-      if (!user) {
-        saveLocalTimeline(created);
-        activate(created, null, 'Сохранено локально');
-        setActiveTab('stories');
-        setUserTimelines((prev) => [created, ...prev]);
-        showToast('Создана шкала «' + title + '»');
+      const issue = validateTimeline(created);
+      if (issue) {
+        showToast(issue.message);
         return;
       }
-      try {
-        const result = await saveTimelineToFirestore(created, [], user, false, null);
-        if (snapshot() === initial) {
-          activate(result.timeline, result.revision, 'Сохранено в облаке');
-          setActiveTab('stories');
-        }
-        try {
-          const list = await fetchUserTimelines(user.uid);
-          setUserTimelines([createDemoTimeline(), ...list]);
-        } catch (listErr) {
-          console.error('Failed to refresh timelines list after create:', listErr);
-        }
-        showToast(`Создана шкала «${title}»`);
-      } catch (err) {
-        reportError(err, 'Не удалось создать шкалу в облаке. Попробуйте ещё раз.');
+      if (!user) saveLocalTimeline(created);
+      const result = user
+        ? await saveTimelineToFirestore({ timeline: created, actor: user, revision: null })
+        : { timeline: created, revision: null };
+      if (request.canReplace()) {
+        activate(result.timeline, result.revision, user ? 'Сохранено в облаке' : 'Сохранено локально');
+        setActiveTab('stories');
+      }
+      if (request.current() || snapshot().savedTimeline.id === result.timeline.id) {
+        showToast('Создана шкала «' + title + '»');
+        void list.refreshProjects();
       }
     });
-  };
+  }
 
-  const handleDeleteTimeline = async (id: string) => {
-    try {
-      const target = userTimelines.find((t) => t.id === id) || (draftTimeline.id === id ? draftTimeline : null);
-
-      if (target?.isDemo) {
-        showToast('Демо-шкалу нельзя удалить.');
-        return;
+  async function handleDeleteTimeline(id: string) {
+    const target = list.userTimelines.find((t) => t.id === id);
+    if (!target || target.isDemo) return;
+    const remove = async () => {
+      const initial = snapshot();
+      try {
+        const leaveDeleted = () => {
+          if (
+            initial.savedTimeline.id === id &&
+            snapshot().session === initial.session &&
+            !snapshot().isDirty
+          ) {
+            requests.invalidate();
+            activate(
+              loadLocalTimelines().find((t) => t.id === 'demo_space_history') ?? createDemoTimeline(),
+              null,
+              'Сохранено',
+            );
+          }
+        };
+        if (isLocalOnlyTimeline(target)) {
+          deleteLocalTimeline(id);
+          leaveDeleted();
+        } else if (user && user.uid === target.ownerId) {
+          // Leave the editor before the first await. A marked project cannot accept new edits.
+          leaveDeleted();
+          const { deleteTimelineFromFirestore } = await loadCloud();
+          await deleteTimelineFromFirestore(id);
+        } else return;
+        showToast('Временная шкала удалена');
+      } catch (err) {
+        reportError(err, 'Удаление прервано. Его можно продолжить в списке лент.');
+      } finally {
+        void list.refreshProjects();
       }
+    };
+    if (snapshot().savedTimeline.id === id) runWithUnsavedGuard(remove);
+    else await remove();
+  }
 
-      const isLocal = !target || isLocalOnlyTimeline(target);
-      if (!isLocal && user) {
-        await deleteTimelineFromFirestore(id);
-        const list = await fetchUserTimelines(user.uid);
-        setUserTimelines([createDemoTimeline(), ...list]);
-      } else {
-        deleteLocalTimeline(id);
-        setUserTimelines((prev) => prev.filter((t) => t.id !== id));
-      }
+  async function handleRefreshFromCloud() {
+    const t = snapshot().savedTimeline;
+    if (!user || isLocalOnlyTimeline(t)) return;
+    const message = await openCloud(t.id);
+    showToast(message ?? 'Данные шкалы обновлены из облака.');
+  }
 
-      if (draftTimeline.id === id) {
-        const demo = createDemoTimeline();
-        activate(demo, null, 'Сохранено');
-      }
-      showToast('Временная шкала удалена');
-    } catch (err) {
-      reportError(err, 'Не удалось удалить временную шкалу.');
-    }
-  };
-
-  const handleRefreshFromCloud = async () => {
-    if (!user || isLocalOnlyTimeline(draftTimeline)) {
-      showToast('Обновление из облака доступно только для облачных шкал.');
-      return;
-    }
-    if (isDirty) {
-      showToast('Сначала сохраните или отмените локальные изменения, затем обновите шкалу.');
-      return;
-    }
-    try {
-      const full = await openProject(fetchTimelineWithStories, draftTimeline.id);
-      if (!full) {
-        showToast('Шкала не найдена или недоступна.');
-        return;
-      }
-      activate(full.timeline, full.revision, 'Сохранено в облаке');
-      showToast('Данные шкалы обновлены из облака.');
-    } catch (err) {
-      reportError(err, 'Не удалось обновить шкалу из облака.');
-    }
-  };
-
-  const handleJoinGroupTimeline = async (timelineId: string, code: string): Promise<string | null> => {
-    if (!user) return 'Сначала войдите в аккаунт.';
-    try {
-      await joinTimelineAsEditor(timelineId, code, user);
-      const full = await openProject(fetchTimelineWithStories, timelineId);
-      if (!full) return 'Шкала с таким ID не найдена или недоступна.';
-      activate(full.timeline, full.revision, 'Сохранено в облаке');
-      showToast('Вы присоединились к групповому редактированию!');
-      return null;
-    } catch (err) {
-      console.error('Join group timeline failed:', err);
-      return 'Не удалось присоединиться. Проверьте ID, код, доступ и то, что вы вошли в аккаунт.';
-    }
-  };
+  function handleJoinGroupTimeline(id: string, code: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      runWithUnsavedGuard(
+        async () => resolve(await openCloud(id, code)),
+        () => resolve('Переход отменён.'),
+      );
+    });
+  }
   return {
-    invite: authReady ? invite : null,
-    closeInvite,
-    userTimelines,
-    setUserTimelines,
+    ...link,
+    ...list,
     saveStatusText,
     setSaveStatusText,
     handleSelectTimeline,

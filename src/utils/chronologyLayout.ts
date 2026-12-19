@@ -62,12 +62,12 @@ export function chronologyLayout(timeline: TimelineData) {
     const left = x(p.start);
     // Adjacent reigns can share a transition year.
     const transition = periods[i + 1]?.start;
-    const boundary = transition > p.start && transition === p.end ? transition : p.until;
+    const boundary = transition === p.end && transition > p.start ? transition : p.until;
     const right = Math.min(posterWidth - inset, x(boundary));
     const labelWidth = Math.max(154, right - left);
     const center = Math.min(posterWidth - labelWidth / 2 - 12, Math.max(12 + labelWidth / 2, (left + right) / 2));
     let row = 0;
-    while (occupied[row] > center - labelWidth / 2 + 0.01) row++;
+    while ((occupied[row] ?? -Infinity) > center - labelWidth / 2 + 0.01) row++;
     occupied[row] = center + labelWidth / 2;
     return { title: p.title, years: chronologyYears(p.start, p.end), left, right, center, labelWidth, row };
   });

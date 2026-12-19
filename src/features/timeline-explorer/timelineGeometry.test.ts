@@ -1,3 +1,4 @@
+import { itemAt } from '../../utils/array';
 import { boardGeometry, boardWidth, layoutLane } from './boardGeometry';
 import { wheelViewport, resizeRange } from './timelineGeometry';
 import { timeAt } from '../../domain/time/TimeViewport';
@@ -40,7 +41,7 @@ test('2D and 3D positions can be computed without React or browser dimensions', 
   const t = createDemoTimeline();
   t.look.zoom = 1;
   t.look.layout = 'duration';
-  const story = t.stories[0];
+  const story = itemAt(t.stories, 0);
   const layout = () => layoutTimeline(t, t.stories, getViewport(t, story.sortKey), 960);
   const flat = layout();
   const card = flat.placed2D.find((item) => item.story.id === story.id);
@@ -59,12 +60,12 @@ test('2D and 3D positions can be computed without React or browser dimensions', 
 });
 
 test('filters combine text, tags and excluded categories without reordering the source', () => {
-  const story = createDemoTimeline().stories[0];
+  const story = itemAt(createDemoTimeline().stories, 0);
   const stories = [
     { ...story, categoryId: 'one', tags: ['Tag'] },
     { ...story, categoryId: 'two', body: 'TAG' },
   ];
-  assert.deepEqual(filterStories(stories, ['one'], ' tag '), [stories[1]]);
+  assert.deepEqual(filterStories(stories, ['one'], ' tag '), [itemAt(stories, 1)]);
   assert.deepEqual(filterStories(stories, [], ' '), stories);
 });
 
@@ -73,14 +74,14 @@ test('board uses the same track for pointer conversion, group range and card anc
   const width = 1200;
   const v = getViewport(t, 1990, boardWidth(width).track);
   const metrics = boardGeometry(t, v.window, width);
-  const category = t.stories[0].categoryId;
-  const stories = [{ ...t.stories[0], groupName: 'group' }];
+  const category = itemAt(t.stories, 0).categoryId;
+  const stories = [{ ...itemAt(t.stories, 0), groupName: 'group' }];
   const lane = (closed: string[]) =>
     layoutLane(v.window, metrics, stories, category, new Set([category]), closed, 'auto');
   const visible = lane([]);
-  assert.ok(Math.abs(timeAt(v.window, visible.cards[0].anchor) - stories[0].sortKey) < 1e-8);
-  assert.equal(visible.groups[0].from, stories[0].sortKey);
-  assert.equal(lane([visible.groups[0].id]).cards.length, 0);
+  assert.ok(Math.abs(timeAt(v.window, itemAt(visible.cards, 0).anchor) - itemAt(stories, 0).sortKey) < 1e-8);
+  assert.equal(itemAt(visible.groups, 0).from, itemAt(stories, 0).sortKey);
+  assert.equal(lane([itemAt(visible.groups, 0).id]).cards.length, 0);
   const next = wheelViewport(v, 1, -1, 240);
   assert.equal(next.zoom, 7);
   assert.ok(Math.abs(timeAt(v.window, 240) - timeAt(next.window, 240)) < 1e-8);

@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoTimeline } from '../data/demoTimeline';
@@ -7,14 +8,14 @@ import { yearDate } from '../domain/time/calendar';
 
 const demo = createDemoTimeline();
 const story = (year: number, index: number) => ({
-  ...demo.stories[0],
+  ...itemAt(demo.stories, 0),
   id: String(index),
   startDate: yearDate(year),
   sortKey: year,
   endDate: null,
 });
 const period = (start: number, end: number) => ({
-  ...demo.periods[0],
+  ...itemAt(demo.periods, 0),
   startDate: yearDate(start),
   endDate: yearDate(end),
 });
@@ -27,19 +28,19 @@ test('central ruler preserves actual anchors and gives adjacent reigns a common 
   assert.equal(axis.lower.length, 7);
   assert.equal(axis.start, 1462);
   assert.equal(axis.last, 1533);
-  assert.equal(axis.bands[0].right, axis.bands[1].left);
-  assert.equal(axis.bands[1].left, axis.x(1505));
+  assert.equal(itemAt(axis.bands, 0).right, itemAt(axis.bands, 1).left);
+  assert.equal(itemAt(axis.bands, 1).left, axis.x(1505));
   assert.deepEqual(
     axis.bands.map((b) => b.row),
     [0, 0],
   );
-  assert.equal(stories[0].sortKey, 1533);
+  assert.equal(itemAt(stories, 0).sortKey, 1533);
   for (const [side, columns] of [axis.upper, axis.lower].entries()) {
     columns.forEach(({ center, width, events }, i) => {
-      const year = years[i * 2 + side];
-      assert.equal(events[0].story.sortKey, year);
-      assert.equal(events[0].anchor, inset + ((year - 1462) / 71) * (posterWidth - 2 * inset));
-      if (i) assert.ok(center - columns[i - 1].center >= width);
+      const year = itemAt(years, i * 2 + side);
+      assert.equal(itemAt(events, 0).story.sortKey, year);
+      assert.equal(itemAt(events, 0).anchor, inset + ((year - 1462) / 71) * (posterWidth - 2 * inset));
+      if (i) assert.ok(center - itemAt(columns, i - 1).center >= width);
     });
   }
 });
@@ -66,7 +67,7 @@ test('the scale spans intervals and periods, handles overlapping bands and BCE',
   });
   assert.equal(axis.start, -9);
   assert.equal(axis.last, 20);
-  assert.notEqual(axis.bands[0].row, axis.bands[1].row);
+  assert.notEqual(itemAt(axis.bands, 0).row, itemAt(axis.bands, 1).row);
   assert.equal(chronologyYears(-9, 0), '10–1 до н.э.');
   assert.equal(chronologyYears(0, 1), '1 до н.э.–1');
   assert.equal(chronologyYears(1971, 1971.3), '1971');

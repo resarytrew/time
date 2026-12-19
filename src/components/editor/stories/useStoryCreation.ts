@@ -58,7 +58,7 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
     );
     onSelectStory(null);
     onCreateRequestHandled();
-  }, [createRequest, onSelectStory, onCreateRequestHandled]);
+  }, [createRequest, onSelectStory, onCreateRequestHandled, assignment, setBulk, timeline.categories, timeline.processes]);
 
   useEffect(() => {
     if (selectedStoryId) setIsCreating(false);
@@ -83,10 +83,10 @@ export function useStoryCreation(props: StoriesTabProps, setBulk: (enabled: bool
       );
       const outside = process && batch.findIndex((s) => !containsStory(process, s));
       if (outside != null && outside >= 0) {
-        setCreateError('Строка ' + parsed[outside].number + ' выходит за границы процесса.');
+        setCreateError('Строка ' + (parsed[outside]?.number ?? outside + 1) + ' выходит за границы процесса.');
         return;
       }
-      if (!onAddStory(batch)) return;
+      if (!batch[0] || !onAddStory(batch)) return;
       if (!processId) onFocusStoryDate(batch[0].sortKey);
       setLines('');
       setIsCreating(false);

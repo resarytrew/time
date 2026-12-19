@@ -354,6 +354,8 @@ export function CategoryBoard({
                   {!!groups.length && (
                     <div className="lane-groups">
                       {groups.map(({ id, group, from, to }) => {
+                        const first = group[0];
+                        if (!first) return null;
                         return (
                           <div key={id}>
                             <button
@@ -362,11 +364,11 @@ export function CategoryBoard({
                               onClick={() => setClosedGroups(toggle(closedGroups, id))}
                             >
                               <Folder size={14} />
-                              {group[0].groupName} · {group.length}
+                              {first.groupName} · {group.length}
                               <ChevronDown size={13} />
                             </button>
                             <button
-                              aria-label={'Показать даты группы: ' + group[0].groupName}
+                              aria-label={'Показать даты группы: ' + first.groupName}
                               title="Приблизить группу"
                               onClick={() => {
                                 setClosedGroups(closedGroups.filter((k) => k !== id));

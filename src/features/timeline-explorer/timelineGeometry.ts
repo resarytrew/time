@@ -20,12 +20,11 @@ export function computeInitialCenterYear(tl: TimelineData): number {
       return Math.min(sorted[0]?.sortKey ?? Infinity, ...tl.processes.map((p) => dateToDecimalYear(p.startDate)));
     return Math.max(sorted.at(-1)?.sortKey ?? -Infinity, ...tl.processes.map((p) => processEnd(p.endDate)));
   }
-  if (tl.opensAt === 'first' && sorted.length > 0) {
+  if (tl.opensAt === 'first' && sorted[0]) {
     return sorted[0].sortKey + Math.min(5.2, (tl.endYear - tl.startYear) * 0.085);
   }
-  if (tl.opensAt === 'last' && sorted.length > 0) {
-    return sorted[sorted.length - 1].sortKey;
-  }
+  const last = sorted.at(-1);
+  if (tl.opensAt === 'last' && last) return last.sortKey;
   if (tl.opensAt === 'today') {
     return new Date().getFullYear();
   }

@@ -33,30 +33,12 @@ export function useTimelineViewport(
       : stageWidth;
   const viewport = useMemo(
     () => getViewport(timeline, requestedYear, widthPx),
-    [
-      timeline.startYear,
-      timeline.endYear,
-      timeline.look.layout,
-      timeline.look.zoom,
-      timeline.look.viewMode,
-      requestedYear,
-      widthPx,
-    ],
+    [timeline, requestedYear, widthPx],
   );
   const { categoryBoard, centerYear, visibleSpan, viewStart, totalSpan } = viewport;
   const { columns, placed2D, placed3D, height, bands, activePeriod } = useMemo(
     () => layoutTimeline(timeline, filteredStories, viewport, stageWidth),
-    [
-      timeline.categories,
-      timeline.periods,
-      timeline.look.layout,
-      timeline.look.spacing,
-      timeline.look.primaryColor,
-      timeline.look.panel3dDepth,
-      filteredStories,
-      viewport,
-      stageWidth,
-    ],
+    [timeline, filteredStories, viewport, stageWidth],
   );
   const clampCenter = (year: number) => clampYear(timeline.startYear, timeline.endYear, year);
   const centerIndicator = formatDecimalYearIndicator(centerYear, visibleSpan);
@@ -132,18 +114,19 @@ export function useTimelineViewport(
               : sortedAllStories.length - 1
             : (i + dir + sortedAllStories.length) % sortedAllStories.length
         ];
+      if (!next) return;
       setJumpId(next.id);
       onCenterYearChange(next.sortKey);
       return;
     }
     if (dir === 1) {
       const next = sortedAllStories.find((s) => s.sortKey > centerYear) ?? sortedAllStories[0];
-      onCenterYearChange(next.sortKey);
+      if (next) onCenterYearChange(next.sortKey);
     } else {
       const prev =
         [...sortedAllStories].reverse().find((s) => s.sortKey < centerYear) ??
         sortedAllStories[sortedAllStories.length - 1];
-      onCenterYearChange(prev.sortKey);
+      if (prev) onCenterYearChange(prev.sortKey);
     }
   };
   const fitRange = (from: number, to: number) => {

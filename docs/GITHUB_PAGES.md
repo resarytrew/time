@@ -15,10 +15,12 @@ Tuqo and Firebase unchanged.
 
 ## Automatic publishing
 
-The `.github/workflows/pages.yml` workflow runs on every push to `main`
-and can also be started manually in GitHub Actions. It builds the app with
-`GITHUB_PAGES=true`, producing asset paths under `/time/`, and publishes
-the Vite `dist/` directory.
+The **Timeline checks** workflow runs on pull requests, pushes and manual dispatch.
+Only successful runs on `main` from a push or manual dispatch can publish.
+The verify job tests the client, Firebase rules, both builds and asset paths.
+It uploads the verified Pages build as an artifact in the same workflow run.
+The publish job needs verify and calls the reusable `pages.yml` workflow.
+It deploys that artifact without rebuilding. Firebase rules have a separate release process.
 
 For testing the Pages build locally:
 
@@ -48,7 +50,7 @@ processes, and collaboration. MCP/server endpoints are not hosted by Pages.
 
 ## If deployment fails
 
-- Check **Actions → Deploy TimeLoom to GitHub Pages** for the failure.
+- Check **Actions → Timeline checks** for the failure.
 - If the Pages setup action fails, first enable **GitHub Actions** as the Pages
   source in the repository settings.
 - If Google sign-in fails, ensure `resarytrew.github.io` is an authorized

@@ -32,22 +32,15 @@ npm run dev
 ## Проверки
 
 ```bash
-npm run typecheck
-npm run lint
-npm test
-npm run build
+npx playwright install chromium
+npm run check
 ```
 
-Для `npm run test:rules` требуется Java 21 и Firebase CLI 14.6.0
-(тесты выполняются с эмулятором Firestore, не с рабочей базой).
+Полная проверка требует Java 21 и Firebase CLI 14.6.0. Тесты используют локальные эмуляторы Firestore и Realtime Database. Для запуска только браузерных проверок выполните `npm run test:browser`. В Chromium проверяются независимость вкладок, смена проекта и PNG плакатов с локальными шрифтами.
 
 ## Публикация
 
-GitHub Pages собирает `dist/` автоматически после изменения ветки `main`
-через `.github/workflows/pages.yml`. Сборка для Pages использует префикс
-`/time/`. Для локального запуска и других хостингов используется `/`.
-
-Подробности: [GitHub Pages](docs/GITHUB_PAGES.md).
+После push в `main` или ручного запуска на этой ветке `.github/workflows/checks.yml` выполняет проверки и передаёт готовый артефакт в `pages.yml`. Для Pages используется префикс `/time/`, для других хостингов и разработки — `/`. Правила Firebase выпускаются отдельно. См. [инструкцию по публикации](docs/GITHUB_PAGES.md).
 
 ## Структура
 

@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
@@ -17,15 +17,13 @@ export default defineConfig(() => {
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
+        writeBundle({ dir }) {
+          if (!dir) return;
+          const distDir = path.resolve(dir);
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },
@@ -35,9 +33,11 @@ export default defineConfig(() => {
         output: {
           codeSplitting: {
             groups: [
-              {name: 'validation', test: /[\\/]node_modules[\\/]zod[\\/]/},
-              {name: 'firestore', test: /[\\/]@firebase[\\/]firestore[\\/]/},
-              {name: 'firebase-auth', test: /[\\/]@firebase[\\/]auth[\\/]/},
+              { name: 'validation', test: /[\\/]node_modules[\\/]zod[\\/]/ },
+              { name: 'react-dom', test: /[\\/]node_modules[\\/](react-dom|scheduler)[\\/]/ },
+              { name: 'firebase-core', test: /[\\/]@firebase[\\/](app|component|logger|util)[\\/]/ },
+              { name: 'firestore', test: /[\\/]@firebase[\\/]firestore[\\/]/ },
+              { name: 'firebase-auth', test: /[\\/]@firebase[\\/]auth[\\/]/ },
             ],
           },
         },

@@ -222,8 +222,14 @@ export function layoutStories3D(
   const sorted = [...stories].sort((a, b) => a.sortKey - b.sortKey);
   // Use discrete neighbour positions so nearby launches never share a slot.
   const cards: Positioned3DCard[] = [];
-  const closest = sorted.reduce((best,story,i) =>
-    Math.abs(story.sortKey-centerYear) < Math.abs(sorted[best].sortKey-centerYear) ? i : best, 0);
+  let closest = 0, distance = Infinity;
+  sorted.forEach((story, index) => {
+    const delta = Math.abs(story.sortKey - centerYear);
+    if (delta < distance) {
+      closest = index;
+      distance = delta;
+    }
+  });
   sorted.forEach((story, index) => {
     const slot = index - closest;
     const d = Math.abs(slot);
@@ -234,7 +240,7 @@ export function layoutStories3D(
       scale: 1 / (1 + d * .25 * depthScale),
       opacity: 1 - d * .16,
       translateY: -d * 16,
-      translateX: Math.sign(slot) * [0, 340, 575][d],
+      translateX: Math.sign(slot) * (d === 0 ? 0 : d === 1 ? 340 : 575),
       zIndex: 10 - d,
       categoryColor: cat?.color ?? primaryColor,
       categoryTitle: cat?.title ?? 'Без категории',

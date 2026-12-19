@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankTimeline } from '../data/demoTimeline';
@@ -11,7 +12,7 @@ const blank = createBlankTimeline('guest', 'Автор');
 const war = {
   id: 'war',
   title: 'Северная война',
-  categoryId: blank.categories[0].id,
+  categoryId: itemAt(blank.categories, 0).id,
   startDate: yearDate(1700),
   endDate: yearDate(1721),
   description: '',
@@ -26,7 +27,7 @@ test('process-only timelines retain categories, inclusive bounds and distinct ke
   assert.ok(range.start < 1700 && range.start + range.span >= 1722);
   const lanes = posterLanes(project);
   assert.deepEqual(
-    lanes.map((l) => [l.id, l.processes[0].id, l.rows.length]),
+    lanes.map((l) => [l.id, itemAt(l.processes, 0).id, l.rows.length]),
     [
       [war.categoryId, war.id, 0],
       ['', concurrent.id, 0],
@@ -34,9 +35,9 @@ test('process-only timelines retain categories, inclusive bounds and distinct ke
   );
   const axis = chronologyLayout(project);
   assert.equal(axis.last, 1721);
-  assert.equal(axis.processes[0].from, axis.x(1700));
-  assert.equal(axis.processes[0].to, axis.x(1722));
-  assert.notEqual(axis.processes[0].row, axis.processes[1].row);
+  assert.equal(itemAt(axis.processes, 0).from, axis.x(1700));
+  assert.equal(itemAt(axis.processes, 0).to, axis.x(1722));
+  assert.notEqual(itemAt(axis.processes, 0).row, itemAt(axis.processes, 1).row);
   assert.equal(axis.bands.length, 0);
   assert.deepEqual(
     [...processKeys(project.processes)],
@@ -54,15 +55,15 @@ test('process-only timelines retain categories, inclusive bounds and distinct ke
 
 test('a named chapter preserves category labels, even on a process with no events', () => {
   const m = magazineLayout(project, { titles: { 0: 'Правление' } });
-  assert.equal(m.chapters[0].title, 'Правление');
-  assert.equal(m.chapters[0].sections[0].category, blank.categories[0].title);
+  assert.equal(itemAt(m.chapters, 0).title, 'Правление');
+  assert.equal(itemAt(itemAt(m.chapters, 0).sections, 0).category, itemAt(blank.categories, 0).title);
   const events = Array.from({ length: 8 }, (_, i) =>
     createStory(project, String(i), 'guest', 'Событие', yearDate(1700 + i), war.categoryId),
   );
   const mixed = magazineLayout({ ...project, stories: events, processes: [] }, { titles: { 0: 'Глава' } });
   assert.deepEqual(
-    mixed.chapters[0].sections.map((s) => s.category),
-    [blank.categories[0].title, undefined],
+    itemAt(mixed.chapters, 0).sections.map((s) => s.category),
+    [itemAt(blank.categories, 0).title, undefined],
   );
 });
 
@@ -79,7 +80,7 @@ test('only explicit links group events, and each event appears once even across 
   const before = structuredClone(t);
   const lanes = posterLanes(t);
   assert.deepEqual(
-    lanes[0].rows.flatMap((r) => r.cards.map((c) => c.story.id)),
+    itemAt(lanes, 0).rows.flatMap((r) => r.cards.map((c) => c.story.id)),
     ['battle', 'peace'],
   );
   const axis = chronologyLayout(t);
@@ -87,9 +88,9 @@ test('only explicit links group events, and each event appears once even across 
   assert.deepEqual(markers.map((m) => m.story.id).sort(), stories.map((s) => s.id).sort());
   assert.ok(markers.every((m) => m.anchor === axis.x(m.story.sortKey)));
   const chapters = magazineLayout(t, { titles: { 0: 'Переименовано' }, images: { 0: 'blob:custom' } }).chapters;
-  assert.equal(chapters[0].title, 'Переименовано');
-  assert.deepEqual(chapters[0].photos, ['blob:custom']);
-  assert.equal(chapters[0].sections[0].process?.id, war.id);
+  assert.equal(itemAt(chapters, 0).title, 'Переименовано');
+  assert.deepEqual(itemAt(chapters, 0).photos, ['blob:custom']);
+  assert.equal(itemAt(itemAt(chapters, 0).sections, 0).process?.id, war.id);
   assert.deepEqual(
     chapters.map((c) => c.stories.map((s) => s.id)),
     [['battle', 'peace'], ['other'], ['free']],

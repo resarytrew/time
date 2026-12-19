@@ -18,7 +18,7 @@ import type { TimelineData } from '../types/timeline';
 import { formatDateRange } from '../utils/dateUtils';
 
 export const HelpFaqModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const [openId, setOpenId] = useState<string>(FAQ_ITEMS[0].id);
+  const [openId, setOpenId] = useState<string>(FAQ_ITEMS[0]?.id ?? '');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -92,7 +92,9 @@ export const HelpFaqModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 interface MyTimelinesModalProps {
   mode: 'timelines' | 'account';
   user: User | null;
-  timelines: TimelineData[];
+  timelines: import('../application/timeline/navigation').ProjectEntry[];
+  warning: string;
+  refreshProjects(): Promise<void>;
   activeTimelineId: string;
   onSelectTimeline: (tl: TimelineData) => void;
   onCreateTimeline: (title: string, startYear: number, endYear: number) => void;
@@ -106,7 +108,7 @@ interface MyTimelinesModalProps {
 export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
   mode,
   user,
-  timelines,
+  timelines, warning, refreshProjects,
   activeTimelineId,
   onSelectTimeline,
   onCreateTimeline,
@@ -267,6 +269,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
             {!validRange && <p role="alert" className="text-xs text-rose-600">Год окончания должен быть позже начала.</p>}
           </form>
 
+          {warning && <p role="alert">{warning} <button type="button" onClick={() => void refreshProjects()}>Повторить</button></p>}
           {/* List of Timelines */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold text-neutral-800">
@@ -284,6 +287,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                   >
                     <button
                       type="button"
+                      disabled={tl.deleting}
                       onClick={() => {
                         onSelectTimeline(tl);
                         onClose();
@@ -301,6 +305,7 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
                         <span className="text-xs font-semibold text-blue-700">Открыта</span>
                       )}
                       {!tl.isDemo && (
+                        tl.deleting ? <button type="button" className="text-rose-700" onClick={() => onDeleteTimeline(tl.id)}>Продолжить удаление</button> :
                         confirmDeleteId === tl.id ? (
                           <div className="flex items-center gap-1.5">
                             <button
@@ -385,13 +390,14 @@ export const MyTimelinesModal: React.FC<MyTimelinesModalProps> = ({
 };
 
 interface UnsavedConfirmModalProps {
+  busy: boolean;
   onSaveAndContinue: () => void;
   onDiscardAndContinue: () => void;
   onCancel: () => void;
 }
 
 export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
-  onSaveAndContinue,
+  busy, onSaveAndContinue,
   onDiscardAndContinue,
   onCancel,
 }) => {
@@ -431,14 +437,14 @@ export const UnsavedConfirmModal: React.FC<UnsavedConfirmModalProps> = ({
         </button>
         <button
           type="button"
-          onClick={onDiscardAndContinue}
+          disabled={busy} onClick={onDiscardAndContinue}
           className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
         >
           Отменить изменения
         </button>
         <button
           type="button"
-          onClick={onSaveAndContinue}
+          disabled={busy} onClick={onSaveAndContinue}
           className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
         >
           Сохранить

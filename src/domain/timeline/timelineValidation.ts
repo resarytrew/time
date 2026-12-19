@@ -1,9 +1,10 @@
 import { processLinkIssue } from './processes';
-import { dateToDecimalYear, validDate } from '../time/calendar';
+import { stored } from './schemas';
 import type { TimelineData, Story, EditorTab } from '../../types/timeline';
-export function validateTimeline(
-  draftTimeline: TimelineData,
-): { message: string; tab?: EditorTab; story?: Story } | null {
+type TimelineIssue = { message: string; tab?: EditorTab; story?: Story };
+
+// Check relationships only after structural parsing and legacy year conversion.
+export function timelineIssue(draftTimeline: TimelineData): TimelineIssue | null {
   if (
     !Number.isInteger(draftTimeline.startYear) ||
     !Number.isInteger(draftTimeline.endYear) ||
@@ -11,37 +12,32 @@ export function validateTimeline(
     draftTimeline.endYear > 100001
   )
     return { message: 'Проверьте границы шкалы.', tab: 'details' };
-  if (draftTimeline.categories.length > 20 || draftTimeline.periods.length > 30)
-    return { message: 'Допустимо не более 20 категорий и 30 периодов.' };
-  if (draftTimeline.stories.some((s) => s.media.length > 12 || s.tags.length > 15))
-    return { message: 'Допустимо не более 12 медиафайлов и 15 тегов у события.' };
-  if (!draftTimeline.title.trim() || draftTimeline.endYear <= draftTimeline.startYear) {
-    return { message: 'Укажите название ленты и год окончания позже начала.' };
-  }
-  const invalid = draftTimeline.stories.find(
-    (s) =>
-      !s.title.trim() ||
-      !validDate(s.startDate) ||
-      (s.endDate && (!validDate(s.endDate) || dateToDecimalYear(s.endDate) < s.sortKey)),
-  );
-  if (invalid) {
-    return {
-      message: 'Проверьте название и порядок дат события «' + (invalid.title || 'Без названия') + '».',
-      tab: 'stories',
-      story: invalid,
-    };
-  }
-  if (
-    draftTimeline.periods.some(
-      (p) =>
-        !validDate(p.startDate) ||
-        !validDate(p.endDate) ||
-        dateToDecimalYear(p.endDate) < dateToDecimalYear(p.startDate),
-    )
-  ) {
-    return { message: 'Проверьте даты периодов. Конец должен быть после начала.', tab: 'periods' };
-  }
+  if (draftTimeline.endYear <= draftTimeline.startYear)
+    return { message: 'Год окончания должен быть позже начала.', tab: 'details' };
+  if (draftTimeline.stories.some((s) => s.timelineId !== draftTimeline.id))
+    return { message: 'Событие принадлежит другой ленте.', tab: 'stories' };
   const issue = processLinkIssue(draftTimeline);
   if (issue) return { ...issue, tab: issue.story ? 'stories' : 'processes' };
   return null;
+}
+
+export function validateTimeline(draftTimeline: TimelineData): TimelineIssue | null {
+  const result = stored.safeParse(draftTimeline);
+  if (!result.success) {
+    const error = result.error.issues[0];
+    const [section, index] = error?.path ?? [];
+    const story =
+      section === 'stories' && typeof index === 'number' ? draftTimeline.stories[index] : undefined;
+    const tab =
+      section === 'stories' || section === 'periods' || section === 'categories' || section === 'processes'
+        ? section
+        : section === 'look'
+          ? 'look'
+          : 'details';
+    const field = error?.path.join('.') || 'timeline';
+    const detail = error?.code === 'too_big' ? ' Максимум — ' + String(error.maximum) + '.' : '';
+    const target = story ? 'события «' + (story.title || 'Без названия') + '»' : 'ленты';
+    return { message: 'Проверьте поле ' + field + ' ' + target + '.' + detail, tab, story };
+  }
+  return timelineIssue(draftTimeline);
 }

@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoTimeline } from '../data/demoTimeline';
@@ -30,7 +31,7 @@ test('magazine edits affect only the selected slots and preserve all draft data 
   );
   assert.deepEqual(
     edited.chapters.map((c) => c.photos),
-    [['blob:first'], original.chapters[1].photos, [], ['/space/hubble.webp']],
+    [['blob:first'], itemAt(original.chapters, 1).photos, [], ['/space/hubble.webp']],
   );
   assert.deepEqual(
     edited.chapters.map((c) => c.stories),
@@ -45,11 +46,11 @@ test('cover and chapter images are independent even without project media', () =
   const edited = magazineLayout(project, { images: { cover: null, 0: 'blob:moon' }, titles: { 0: 'Первые шаги' } });
   assert.deepEqual(edited.covers, []);
   assert.equal(edited.chapters.length, 1);
-  assert.deepEqual(edited.chapters[0].photos, ['blob:moon']);
-  assert.equal(edited.chapters[0].title, 'Первые шаги');
+  assert.deepEqual(itemAt(edited.chapters, 0).photos, ['blob:moon']);
+  assert.equal(itemAt(edited.chapters, 0).title, 'Первые шаги');
   const onlyCover = magazineLayout(project, { images: { cover: 'blob:my-cover' } });
   assert.deepEqual(onlyCover.covers, ['blob:my-cover']);
-  assert.deepEqual(onlyCover.chapters[0].photos, []);
+  assert.deepEqual(itemAt(onlyCover.chapters, 0).photos, []);
 });
 
 test('poster uses dates in the draft including interval ends instead of the editor range', () => {
@@ -100,6 +101,7 @@ test('dense and simultaneous events never overlap or disappear, including missin
     media: [],
   }));
   const [lane] = posterLanes({ ...demo, stories });
+  assert.ok(lane);
   assert.equal(lane.title, 'Без категории');
   assert.deepEqual(
     lane.rows.flatMap((r) => r.cards.map((c) => c.story.id)),
@@ -109,8 +111,8 @@ test('dense and simultaneous events never overlap or disappear, including missin
     cards.forEach((card, i) => {
       assert.ok(card.left >= 0 && card.left + width <= trackWidth + 1e-6);
       if (i) {
-        assert.ok(card.left >= cards[i - 1].left + width + 17.99);
-        assert.ok(card.anchor - cards[i - 1].anchor >= 18);
+        assert.ok(card.left >= itemAt(cards, i - 1).left + width + 17.99);
+        assert.ok(card.anchor - itemAt(cards, i - 1).anchor >= 18);
       }
     });
   }
@@ -126,7 +128,7 @@ test('magazine presents all events from the current draft once in chronological 
     columns.map((c) => c.title),
     ['Первые полёты', 'Луна и планеты', 'Жизнь на орбите', 'Новые горизонты'],
   );
-  assert.equal(columns[3].photos[0], '/space/webb.webp');
+  assert.equal(itemAt(itemAt(columns, 3).photos, 0), '/space/webb.webp');
   for (const n of [1, 2, 3, 5, 14]) {
     const stories = demo.stories.slice(0, n).map((s) => ({ ...s, media: [] }));
     const chapters = posterChapters({ ...demo, isDemo: false, stories, periods: [], categories: [] });
@@ -141,7 +143,7 @@ test('magazine presents all events from the current draft once in chronological 
     demo.stories.map((s) => s.id),
     ids,
   );
-  assert.equal(posterChapters({ ...demo, stories: [moon] })[0].title, 'Лунная гонка и станции');
+  assert.equal(itemAt(posterChapters({ ...demo, stories: [moon] }), 0).title, 'Лунная гонка и станции');
 });
 
 test('PNG scales down for long posters and explains the canvas limit', () => {

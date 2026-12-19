@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import type { TimelineData, TimelineDate } from '../types/timeline';
 import { dateToDecimalYear, yearDate, yearLabel } from '../domain/time/calendar';
 import { processEnd } from '../domain/timeline/processes';
@@ -46,7 +47,7 @@ export function orbitLayout(t: TimelineData, m: EditorialLayout, edits: Editoria
       ...c,
       key,
       title: edits.entries?.[key]?.title?.trim() || c.title,
-      color: color(key, c.id ? categoryColors[i % categoryColors.length] : '#526568'),
+      color: color(key, c.id ? itemAt(categoryColors, i % categoryColors.length) : '#526568'),
     };
   });
   const byId = new Map(categories.map((c) => [c.id, c]));
@@ -97,7 +98,7 @@ export function orbitLayout(t: TimelineData, m: EditorialLayout, edits: Editoria
         from: dateToDecimalYear(startDate),
         end: dateToDecimalYear(endDate),
         until: processEnd(endDate),
-        color: color(key, periodColors[i % periodColors.length]),
+        color: color(key, itemAt(periodColors, i % periodColors.length)),
       };
     });
   const shown = periods.filter((p) => !p.hidden).sort((a, b) => a.from - b.from);
@@ -116,7 +117,7 @@ export function orbitLayout(t: TimelineData, m: EditorialLayout, edits: Editoria
   if (year === start) {
     for (let i = 1; i <= 12; i++) {
       const time = dateToDecimalYear({ ...yearDate(start), month: i });
-      ticks.push({ angle: angle(time), label: RUSSIAN_MONTHS_NOM[i - 1].slice(0, 3), time, major: true });
+      ticks.push({ angle: angle(time), label: itemAt(RUSSIAN_MONTHS_NOM, i - 1).slice(0, 3), time, major: true });
     }
   } else {
     const span = end - start;

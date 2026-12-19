@@ -1,5 +1,5 @@
 import { validateTimeline } from '../../domain/timeline/timelineValidation';
-import type { TimelineData, Story } from '../../types/timeline';
+import type { TimelineData } from '../../types/timeline';
 import { createBlankTimeline } from '../../data/demoTimeline';
 import { isLocalOnlyTimeline } from '../../domain/permissions/accessPolicy';
 export interface Actor {
@@ -14,9 +14,7 @@ export interface TimelineSnapshot {
 }
 export class RevisionConflict extends Error {
   constructor() {
-    super(
-      'Получены новые изменения. После сверки сохранение повторится автоматически.',
-    );
+    super('Получены новые изменения. После сверки сохранение повторится автоматически.');
   }
 }
 export class InvalidTimeline extends Error {
@@ -24,26 +22,35 @@ export class InvalidTimeline extends Error {
     super(issue.message);
   }
 }
+export type SaveResult =
+  | { status: 'saved'; timeline: TimelineData }
+  | { status: 'busy' | 'stale' | 'forbidden' | 'conflict' | 'offline' | 'invalid' | 'failed' };
+
+export type ProjectWrite = { timeline: TimelineData; actor: Actor } & (
+  { revision: null; baseline?: never } | { revision: number; baseline: TimelineData }
+);
+
 export interface ProjectStorage {
-  saveLocalTimeline: (timeline: TimelineData) => void;
-  saveTimelineToFirestore: (
-    timeline: TimelineData,
-    previous: Story[],
-    actor: Actor,
-    groupOnly: boolean,
-    revision: number | null,
-    previousProcesses: TimelineData['processes'],
-    baseline?: TimelineData,
-  ) => Promise<TimelineSnapshot>;
+  saveLocalTimeline: (timeline: TimelineData, baseline: TimelineData) => void;
+  saveTimelineToFirestore: (command: ProjectWrite) => Promise<TimelineSnapshot>;
 }
 export function createTimeline(user: Actor | null, title: string, startYear: number, endYear: number) {
   return {
-    ...createBlankTimeline(user?.uid || 'guest', user?.displayName || user?.email?.split('@')[0] || 'Гость', title),
+    ...createBlankTimeline(
+      user?.uid || 'guest',
+      user?.displayName || user?.email?.split('@')[0] || 'Гость',
+      title,
+    ),
     startYear,
     endYear,
   };
 }
-export function assignCloudIdentity(t: TimelineData, id: string, ownerId: string, ownerName: string): TimelineData {
+export function assignCloudIdentity(
+  t: TimelineData,
+  id: string,
+  ownerId: string,
+  ownerName: string,
+): TimelineData {
   return {
     ...t,
     id,
@@ -64,7 +71,7 @@ export async function saveTimeline(
   if (issue) throw new InvalidTimeline(issue);
   if (!user) {
     if (!isLocalOnlyTimeline(t)) throw new Error('Войдите в аккаунт для сохранения.');
-    storage.saveLocalTimeline(t);
+    storage.saveLocalTimeline(t, baseline);
     return { timeline: t, revision: null };
   }
   const local = isLocalOnlyTimeline(t);
@@ -76,15 +83,9 @@ export async function saveTimeline(
         user.displayName || user.email?.split('@')[0] || 'Автор',
       )
     : t;
-  return storage.saveTimelineToFirestore(
-    target,
-    local ? [] : baseline.stories,
-    user,
-    target.ownerId !== user.uid,
-    local ? null : revision,
-    local ? [] : baseline.processes,
-    local ? undefined : baseline,
-  );
+  if (local) return storage.saveTimelineToFirestore({ timeline: target, actor: user, revision: null });
+  if (revision === null) throw new RevisionConflict();
+  return storage.saveTimelineToFirestore({ timeline: target, actor: user, revision, baseline });
 }
 
 export async function openProject(load: (id: string) => Promise<TimelineSnapshot | null>, id: string) {

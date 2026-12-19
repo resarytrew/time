@@ -1,3 +1,4 @@
+import { itemAt } from '../../utils/array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoTimeline } from '../../data/demoTimeline';
@@ -11,10 +12,9 @@ test('edits made during cloud promotion survive the response and undo stays in t
   const response = saveTimeline(
     {
       saveLocalTimeline: () => assert.fail('unexpected local write'),
-      async saveTimelineToFirestore(t, prev, actor, groupOnly, revision) {
+      async saveTimelineToFirestore({ timeline: t, baseline, actor, revision }) {
         assert.equal(revision, null);
-        assert.equal(groupOnly, false);
-        assert.equal(prev.length, 0);
+        assert.equal(baseline, undefined);
         assert.equal(actor.uid, t.ownerId);
         return { timeline: t, revision: 1 };
       },
@@ -30,7 +30,7 @@ test('edits made during cloud promotion survive the response and undo stays in t
   assert.equal(current.savedTimeline.title, 'sent');
   assert.equal(current.history.current.title, 'later');
   assert.equal(current.history.current.id, saved.timeline.id);
-  assert.equal(current.history.current.stories[0].timelineId, saved.timeline.id);
+  assert.equal(itemAt(current.history.current.stories, 0).timelineId, saved.timeline.id);
   assert.equal(current.isDirty, true);
   const undo = editDraft(current, { type: 'undo' });
   assert.equal(undo.isDirty, false);
@@ -56,11 +56,11 @@ test('application save passes baseline and revision and surfaces conflicts witho
     saveTimeline(
       {
         saveLocalTimeline: () => assert.fail('unexpected local write'),
-        async saveTimelineToFirestore(target, previous, user, group, revision) {
+        async saveTimelineToFirestore({ timeline: target, baseline, actor, revision }) {
           calls++;
           assert.equal(target, t);
-          assert.equal(previous, t.stories);
-          assert.equal(group, true);
+          assert.equal(baseline, t);
+          assert.equal(actor.uid, 'member');
           assert.equal(revision, 9);
           throw new RevisionConflict();
         },
@@ -88,5 +88,8 @@ test('invalid data is rejected before the storage adapter is called', async () =
     InvalidTimeline,
   );
   assert.equal(await openProject(async () => assert.fail(), 'invalid/id'), null);
-  assert.deepEqual(await openProject(async () => ({ timeline: t, revision: 0 }), t.id), { timeline: t, revision: 0 });
+  assert.deepEqual(await openProject(async () => ({ timeline: t, revision: 0 }), t.id), {
+    timeline: t,
+    revision: 0,
+  });
 });

@@ -19,6 +19,11 @@ export function daysInYear(y: number) {
 function months(y: number) {
   return [31, daysInYear(y) === 366 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 }
+function daysInMonth(year: number, month: number) {
+  const length = months(year)[month - 1];
+  if (length === undefined) throw new RangeError('Invalid month');
+  return length;
+}
 export function validDate(d: TimelineDate) {
   if (
     !d ||
@@ -33,7 +38,10 @@ export function validDate(d: TimelineDate) {
     return false;
   if (d.month == null) return d.day == null;
   if (!Number.isInteger(d.month) || d.month < 1 || d.month > 12) return false;
-  return d.day == null || (Number.isInteger(d.day) && d.day >= 1 && d.day <= months(astronomicalYear(d))[d.month - 1]);
+  return (
+    d.day == null ||
+    (Number.isInteger(d.day) && d.day >= 1 && d.day <= daysInMonth(astronomicalYear(d), d.month))
+  );
 }
 // Missing fields denote the beginning of the specified period.
 export function dateToDecimalYear(d: TimelineDate): TimeCoordinate {
@@ -50,12 +58,25 @@ export function coordinateDate(t: TimeCoordinate): TimelineDate {
   if (!Number.isFinite(t)) throw new RangeError('Invalid time coordinate');
   const year = Math.floor(t);
   // Compensate for sub-minute roundoff at large absolute coordinates.
-  const minutes = Math.min(daysInYear(year) * 1440 - 1, Math.floor((t - year) * daysInYear(year) * 1440 + 0.00005));
+  const minutes = Math.min(
+    daysInYear(year) * 1440 - 1,
+    Math.floor((t - year) * daysInYear(year) * 1440 + 0.00005),
+  );
   let day = Math.floor(minutes / 1440);
   const lengths = months(year);
   let m = 0;
-  while (day >= lengths[m]) day -= lengths[m++];
-  return { ...yearDate(year), month: m + 1, day: day + 1, hour: Math.floor(minutes / 60) % 24, minute: minutes % 60 };
+  for (const length of lengths) {
+    if (day < length) break;
+    day -= length;
+    m++;
+  }
+  return {
+    ...yearDate(year),
+    month: m + 1,
+    day: day + 1,
+    hour: Math.floor(minutes / 60) % 24,
+    minute: minutes % 60,
+  };
 }
 export function cursorDate(position: number, span: number): TimelineDate {
   const { year, era, month, day } = coordinateDate(position);
@@ -85,6 +106,6 @@ export function shiftDate(d: TimelineDate, years: number, span: number): Timelin
     ...d,
     ...yearDate(next),
     ...(d.month || span <= 25 ? { month } : {}),
-    ...(d.day ? { day: Math.min(d.day, months(next)[month - 1]) } : {}),
+    ...(d.day ? { day: Math.min(d.day, daysInMonth(next, month)) } : {}),
   };
 }

@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import type { Story, TimelineDate } from '../types/timeline';
 import { dateToDecimalYear, shiftDate } from '../domain/time/calendar';
 export {cursorDate} from '../domain/time/calendar';
@@ -27,7 +28,7 @@ export function placeCards(stories: Story[], start: number, span: number, width:
     anchors.forEach((x, i) => {
       let value = x - inset - size / 2 - i * stride;
       let count = 1;
-      while (blocks.length && blocks[blocks.length - 1].value > value) {
+      while ((blocks.at(-1)?.value ?? -Infinity) > value) {
         const prev = blocks.pop()!;
         value = (value * count + prev.value * prev.count) / (count + prev.count);
         count += prev.count;
@@ -38,8 +39,8 @@ export function placeCards(stories: Story[], start: number, span: number, width:
     for (const { value, count } of blocks) {
       for (let j = 0; j < count; j++, i++) {
         cards.push({
-          story: batch[i],
-          anchor: anchors[i],
+          story: itemAt(batch, i),
+          anchor: itemAt(anchors, i),
           row: offset / capacity,
           left: inset + i * stride + Math.min(limit, Math.max(0, value)),
         });

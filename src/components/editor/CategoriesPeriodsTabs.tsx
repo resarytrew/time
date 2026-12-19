@@ -5,7 +5,8 @@ import type { Category, Period, TimelineData } from '../../types/timeline';
 import { formatTimelineDate } from '../../utils/dateUtils';
 import { DateFieldGroup } from './DateFieldGroup';
 
-const DEFAULT_COLORS = ['#a478db', '#4f9cf9', '#e59a45', '#3bc2a3', '#e05a7a', '#6366f1'];
+const DEFAULT_COLORS = ['#a478db', '#4f9cf9', '#e59a45', '#3bc2a3', '#e05a7a', '#6366f1'] as const;
+const defaultColor = (index: number): string => DEFAULT_COLORS[index % DEFAULT_COLORS.length] ?? DEFAULT_COLORS[0];
 
 interface CategoriesTabProps {
   timeline: TimelineData;
@@ -18,7 +19,7 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [color, setColor] = useState(
-    DEFAULT_COLORS[timeline.categories.length % DEFAULT_COLORS.length]
+    defaultColor(timeline.categories.length)
   );
 
   const handleAdd = (e: React.FormEvent) => {
@@ -32,7 +33,7 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
     };
     onChangeCategories([...timeline.categories, next]);
     setTitle('');
-    setColor(DEFAULT_COLORS[(timeline.categories.length + 1) % DEFAULT_COLORS.length]);
+    setColor(defaultColor((timeline.categories.length + 1)));
   };
 
   const updateCategory = (id: string, patch: Partial<Category>) => {
@@ -114,7 +115,10 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                 aria-label={(dir<0?'Поднять дорожку ':'Опустить дорожку ')+cat.title}
                 disabled={!timeline.categories[index+dir]} onClick={()=>{
                   const next = [...timeline.categories];
-                  [next[index],next[index+dir]] = [next[index+dir],next[index]];
+                  const current = next[index], adjacent = next[index + dir];
+                  if (!current || !adjacent) return;
+                  next[index] = adjacent;
+                  next[index + dir] = current;
                   onChangeCategories(next);
                 }}>{dir<0?<ArrowUp size={15}/>:<ArrowDown size={15}/>}</button>)}
               <button
@@ -148,7 +152,7 @@ export const PeriodsTab: React.FC<PeriodsTabProps> = ({ timeline, onChangePeriod
       title: 'Новый период',
       startDate: { ...yearDate(mid-3),month:1,day:1 },
       endDate: { ...yearDate(mid+3),month:12,day:31 },
-      color: DEFAULT_COLORS[timeline.periods.length % DEFAULT_COLORS.length],
+      color: defaultColor(timeline.periods.length),
       description: '',
     };
     onChangePeriods([...timeline.periods, next]);

@@ -3,32 +3,8 @@ import { astronomicalYear } from '../../domain/time/calendar';
 import { equal } from '../../application/timeline/merge';
 import { changes } from '../../application/timeline/versions';
 
-export interface Group {
-  name: string;
-  category: string;
-  from: number;
-  to: number;
-}
-export interface Lesson {
-  active: boolean;
-  locked: boolean;
-  review: boolean;
-  groups: Record<string, Group>;
-  assignments: Record<string, string>;
-  focus: number;
-  zoom: number;
-  signal: string;
-}
-export const emptyLesson: Lesson = {
-  active: false,
-  locked: false,
-  review: false,
-  groups: {},
-  assignments: {},
-  focus: 0,
-  zoom: 1,
-  signal: '',
-};
+import type { Group, Lesson } from '../../domain/timeline/lesson';
+export { emptyLesson, type Lesson, type Group } from '../../domain/timeline/lesson';
 export function inGroup(story: Story, group: Group) {
   return (
     (!group.category || group.category === story.categoryId) &&
@@ -40,7 +16,8 @@ export function allowedStory(lesson: Lesson, uid: string, story: Story) {
   if (!lesson.active) return true;
   if (lesson.locked) return false;
   if (!Object.keys(lesson.groups).length) return true;
-  const group = lesson.groups[lesson.assignments[uid]];
+  const assignment = lesson.assignments[uid];
+  const group = assignment && lesson.groups[assignment];
   return !!group && inGroup(story, group);
 }
 export function assignmentIssue(lesson: Lesson, uid: string, before: TimelineData, next: TimelineData) {

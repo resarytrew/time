@@ -1,3 +1,5 @@
+import { parseRgb } from './posterColor';
+import { itemAt } from './array';
 import type { TimelineData } from '../types/timeline';
 import type { EditorialLayout, EditorialEdits } from './editorialLayout';
 import { orbitLayout } from './orbitLayout';
@@ -13,10 +15,12 @@ const radius = 396,
 const polar = (a: number, r: number) => ({ x: Math.sin(a) * r, y: -Math.cos(a) * r });
 const font = (size: number) => '800 ' + size + 'px ' + sans;
 function foreground(color: string) {
-  const [r, g, b] = [1, 3, 5]
-    .map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.31 ? '#0c211c' : '#ffffff';
+  const [r, g, b] = parseRgb(color);
+  function linear(channel: number) {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }
+  return linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722 > 0.31 ? '#0c211c' : '#ffffff';
 }
 function wrap(ctx: Context, value: string, width: number) {
   const lines: string[] = [];
@@ -260,8 +264,8 @@ export async function orbitPoster(
       line(p.x, p.y, q.x, q.y, ink, tick.major ? 1.6 : 1);
       if (!tick.label) continue;
       const mark = polar(a, 424);
-      const before = index ? a - labelled[index - 1].angle : Infinity,
-        after = index < labelled.length - 1 ? labelled[index + 1].angle - a : Infinity;
+      const before = a - (labelled[index - 1]?.angle ?? -Infinity),
+        after = (labelled[index + 1]?.angle ?? Infinity) - a;
       const max = Math.max(12, Math.min(before, after) * 416 - 4);
       ctx.save();
       ctx.translate(mark.x, mark.y);
@@ -279,7 +283,7 @@ export async function orbitPoster(
         chartHeight - 20,
       );
       for (const [i, l] of labels.entries()) {
-        const y = centers[i] - cy + 10;
+        const y = itemAt(centers, i) - cy + 10;
         const x = sign < 0 ? -765 : 492;
         const end = sign < 0 ? x + l.used + 10 : x - 10;
         // Map the ordered anchors to the ordered captions through the

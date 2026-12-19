@@ -1,54 +1,108 @@
-import { useEffect, useRef } from 'react';
+import { draftBackup } from '../../application/timeline/draftBackup';
+import { useLayoutEffect, useState } from 'react';
 import type { useDraft } from './useDraft';
-import type { DraftState } from '../../application/timeline/draft';
+import { copyKeys, pageId, readCopy, writeCopy } from '../../infrastructure/storage/draftCopies';
 
-// Keep the original merge base, including any unresolved delete/edit conflicts.
+function findDraft(store: Storage, prefix: string, key: string, id: string, show: (message: string) => void) {
+  const keys = copyKeys(store, prefix).sort((a, b) => Number(b === key) - Number(a === key));
+  for (const source of keys) {
+    const raw = store.getItem(source);
+    if (!raw) continue;
+    let copy;
+    try {
+      copy = readCopy(raw, id);
+    } catch {
+      // Preserve the damaged bytes while keeping the tab's normal reload key.
+      if (source === key) {
+        try {
+          store.setItem('timeloom:unreadable:' + source + ':' + crypto.randomUUID(), raw);
+          store.removeItem(source);
+        } catch {
+          key += ':' + crypto.randomUUID();
+        }
+      }
+      show('Не удалось прочитать черновик. Исходная копия сохранена.');
+      continue;
+    }
+    if (source !== key) {
+      const when = copy.savedAt ? new Date(copy.savedAt).toLocaleString('ru-RU') : 'предыдущий сеанс';
+      const question = `Найден черновик «${copy.current.title}» (${when}). Восстановить его в этой вкладке? Отмена оставит копию без изменений.`;
+      if (!window.confirm(question)) continue;
+    }
+    return { key, copy, legacy: source === prefix ? raw : undefined };
+  }
+  return { key };
+}
+
 export function useRecovery(
   draft: ReturnType<typeof useDraft>,
   uid: string | undefined,
   canEdit: boolean,
   show: (msg: string) => void,
 ) {
-  const key = uid && draft.serverRevision !== null ? 'timeloom:draft:' + uid + ':' + draft.savedTimeline.id : '';
-  const opened = useRef('');
-  const warned = useRef(false);
-  useEffect(() => {
-    if (!key || !canEdit) {
-      opened.current = '';
-      return;
-    }
-    const session = key + ':' + draft.session;
-    if (opened.current !== session) {
-      opened.current = session;
-      try {
-        const raw = localStorage.getItem(key);
-        if (raw && !draft.isDirty) {
-          const saved = JSON.parse(raw) as Pick<DraftState, 'savedTimeline' | 'conflicts'> & {
-            current: DraftState['savedTimeline'];
-          };
-          draft.recover(saved.savedTimeline, saved.current, saved.conflicts ?? []);
-          if (draft.hasPendingEdits()) show('Восстановлен локальный черновик. Изменения сверены с облаком.');
+  const [page] = useState(pageId);
+  const {
+    snapshot,
+    subscribe,
+    recover,
+    session,
+    savedTimeline: { id },
+  } = draft;
+  const account = draft.serverRevision === null ? 'local' : uid;
+  useLayoutEffect(() => {
+    if (!account || !canEdit || snapshot().session !== session) return;
+    const prefix = 'timeloom:draft:' + account + ':' + id;
+    let key = prefix + ':' + page;
+    const backup = draftBackup(
+      (state) => writeCopy(localStorage, key, state),
+      () => show('Не удалось сохранить черновик. Экспортируйте ленту перед выходом.'),
+    );
+    const { flush } = backup;
+    function changed() {
+      const state = snapshot();
+      if (state.session !== session) return;
+      if (state.savedTimeline.id !== id) {
+        // A successful cloud promotion moved the draft to another key.
+        backup.cancel();
+        try {
+          localStorage.removeItem(key);
+        } catch {
+          show('Не удалось убрать прежний черновик');
         }
-      } catch {
-        show('Не удалось прочитать локальный черновик');
         return;
       }
+      backup.schedule(state);
     }
     try {
-      const latest = draft.snapshot();
-      if (latest.isDirty)
-        localStorage.setItem(
-          key,
-          JSON.stringify({
-            savedTimeline: latest.savedTimeline,
-            current: latest.history.current,
-            conflicts: latest.conflicts,
-          }),
-        );
-      else localStorage.removeItem(key);
+      if (snapshot().isDirty) changed();
+      else {
+        const found = findDraft(localStorage, prefix, key, id, show);
+        key = found.key;
+        if (found.copy) {
+          const { copy, legacy } = found;
+          recover(copy.savedTimeline, copy.current, copy.conflicts);
+          if (snapshot().isDirty) show('Восстановлен локальный черновик. Проверьте изменения.');
+          changed();
+          const persisted = flush();
+          if (legacy && persisted && localStorage.getItem(prefix) === legacy) localStorage.removeItem(prefix);
+        }
+      }
     } catch {
-      if (!warned.current) show('Недостаточно места для черновика. Экспортируйте ленту перед выходом.');
-      warned.current = true;
+      show('Хранилище черновиков недоступно. Скачайте копию ленты перед выходом.');
     }
-  }, [key, canEdit, draft.session, draft.revision, draft.serverRevision, draft.isDirty, show]);
+    const unsubscribe = subscribe(changed);
+    const onHidden = () => {
+      if (document.hidden) flush();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, [account, id, session, page, canEdit, show, subscribe, snapshot, recover]);
 }

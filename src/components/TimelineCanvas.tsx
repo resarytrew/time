@@ -1,6 +1,5 @@
 import { Cursors } from '../features/timeline-sharing/Live';
 import { ProcessDialog, ProcessTracks } from '../features/timeline-explorer/ProcessTracks';
-import { CommandWheel } from './CommandWheel';
 import React, { useState } from 'react';
 import { CategoryBoard } from './CategoryBoard';
 import { BottomScrubber } from './BottomScrubber';
@@ -16,6 +15,7 @@ import { TimelineCompare } from '../features/timeline-explorer/TimelineCompare';
 import { TimelineTour } from '../features/timeline-explorer/TimelineTour';
 import type { TimelineCanvasProps } from '../features/timeline-explorer/types';
 
+const CommandWheel = React.lazy(() => import('./CommandWheel').then(({ CommandWheel }) => ({ default: CommandWheel })));
 const Classroom = React.lazy(() => import('../features/classroom/Classroom'));
 
 export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
@@ -147,11 +147,13 @@ export const TimelineCanvas: React.FC<TimelineCanvasProps> = (canvas) => {
         </React.Suspense>
       )}
       {wheel && (
+        <React.Suspense fallback={null}>
         <CommandWheel
           items={commands}
           onDismiss={dismissWheel}
           point={target && wheel.x != null && wheel.y != null ? { x: wheel.x, y: wheel.y } : undefined}
         />
+        </React.Suspense>
       )}
       {/* Main Interactive Stage */}
       <div

@@ -10,7 +10,8 @@ import {
   type ReactNode,
 } from 'react';
 import { UsersRound, CloudOff, TriangleAlert, MousePointer2 } from 'lucide-react';
-import { color, fields, presence, type Peer } from './presence';
+import { color, fields, type Peer } from './peers';
+import { subscribeWhenReady } from '../../services/timelineService';
 import type { useWorkspace } from '../../app/useWorkspace';
 import { boardWidth } from '../timeline-explorer/boardGeometry';
 import { pixelAt, timeAt, type TimeViewport } from '../../domain/time/TimeViewport';
@@ -35,18 +36,30 @@ export function LiveProvider({ workspace: w, children }: { workspace: Workspace;
   const [highlight, setHighlight] = useState<string[]>([]);
   const { ui, user, shared, draft, showToast } = w;
   const id = draft.savedTimeline.id;
-  const channel = useRef<ReturnType<typeof presence> | null>(null);
+  const channel = useRef<{ publish(patch: Partial<Peer>): void } | null>(null);
   const publish = (patch: Partial<Peer>) => channel.current?.publish(patch);
   useEffect(() => {
     setPeers([]);
     setOpen(false);
     setHighlight([]);
     if (!shared || !user) return;
-    const link = presence(user, id, setPeers, () => showToast('Не удалось обновить список участников'));
-    channel.current = link;
+    const fail = () => showToast('Не удалось обновить список участников');
+    // Preserve the current selection and viewport until the connection starts.
+    const pending: Partial<Peer> = {};
+    channel.current = { publish: (patch) => Object.assign(pending, patch) };
+    const stop = subscribeWhenReady(
+      import('./presence'),
+      ({ presence }) => {
+        const link = presence(user, id, setPeers, fail);
+        channel.current = link;
+        link.publish(pending);
+        return link.stop;
+      },
+      fail,
+    );
     return () => {
       channel.current = null;
-      link.stop();
+      stop();
     };
   }, [user, id, shared, showToast]);
   const storyId = ui.editorOpen && ui.editing && ui.activeTab === 'stories' ? (ui.selectedStoryId ?? '') : '';
@@ -225,7 +238,8 @@ export function Cursors({
         const lane = lanes.get(cursor.dataset.peerLane);
         if (lane)
           cursor.style.top =
-            Math.max(12, Math.min(el.clientHeight - 44, lane.getBoundingClientRect().top - origin + 20)) + 'px';
+            Math.max(12, Math.min(el.clientHeight - 44, lane.getBoundingClientRect().top - origin + 20)) +
+            'px';
       }
     };
     position();
@@ -241,7 +255,8 @@ export function Cursors({
       const card = (e.target as Element).closest<HTMLElement>('[data-story-card]')?.dataset.id;
       const year =
         mode === '3d'
-          ? (live!.workspace.draft.draftTimeline.stories.find((s) => s.id === card)?.sortKey ?? viewport.center)
+          ? (live!.workspace.draft.draftTimeline.stories.find((s) => s.id === card)?.sortKey ??
+            viewport.center)
           : timeAt(viewport, x);
       live!.publish({ year, cursor: x >= 0 && x <= viewport.widthPx, lane });
     }
@@ -252,7 +267,7 @@ export function Cursors({
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerleave', leave);
     };
-  }, [stage, viewport, offset, mode, live?.workspace.shared, live?.workspace.draft.draftTimeline]);
+  }, [stage, viewport, offset, mode, live]);
   if (!live) return null;
   return (
     <div ref={overlay} className="live-cursors" aria-hidden>

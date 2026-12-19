@@ -14,31 +14,16 @@ import type {
 } from '../../types/timeline';
 
 import type { StoryTextField } from '../../utils/storyText';
-import { sanitizeImportedTimeline } from '../timeline-import-export/importTimeline';
-import { computeInitialCenterYear, zoomForRange } from '../timeline-explorer/timelineGeometry';
+import { useTimelineImport } from '../timeline-import-export/useTimelineImport';
+import { zoomForRange } from '../timeline-explorer/timelineGeometry';
 
-export function useTimelineEdits({
-  propose,
-  user,
-  draft: { draftTimeline, setDraftTimeline },
-  ui: {
-    setViewZoom,
-    closeEditor,
-    setCenterYear,
-    setSelectedStoryId,
-    setModalStoryId,
-    openPanel,
-    viewerMode,
-    editing,
-    setViewerMode,
-  },
-  access: { canEdit, canEditTimelineMeta },
-  showToast,
-}: {
+export interface EditContext {
   propose?: (stories: Story[]) => Promise<void>;
   user: { uid: string } | null;
   draft: {
     draftTimeline: TimelineData;
+    snapshot: () => import('../../application/timeline/draft').DraftState;
+    session: number;
     setDraftTimeline: (update: (prev: TimelineData) => TimelineData) => void | false;
   };
   ui: {
@@ -54,8 +39,17 @@ export function useTimelineEdits({
   };
   access: { canEdit: boolean; canEditTimelineMeta: boolean };
   showToast: (message: string) => void;
-}) {
-  // --- Draft mutations (all update live immediately!) ---
+}
+export function useTimelineEdits(context: EditContext) {
+  const handleImportJson = useTimelineImport(context);
+  const {
+    propose,
+    user,
+    draft: { draftTimeline, setDraftTimeline },
+    ui: { setViewZoom, closeEditor, setCenterYear, openPanel, viewerMode, editing, setViewerMode },
+    access: { canEdit, canEditTimelineMeta },
+    showToast,
+  } = context;
   const handleAddStory = (input: Story | Story[]) => {
     if (!canEdit) return false;
     const batch = Array.isArray(input) ? input : [input];
@@ -147,29 +141,9 @@ export function useTimelineEdits({
     setDraftTimeline((prev) => ({ ...prev, periods }));
   };
 
-  const handleImportJson = (imported: unknown) => {
-    if (!canEditTimelineMeta) {
-      showToast('Импортировать JSON может только владелец шкалы.');
-      return;
-    }
-    const sanitized = sanitizeImportedTimeline(
-      imported,
-      draftTimeline,
-      user?.uid || draftTimeline.ownerId || 'guest',
-    );
-    if (!sanitized) {
-      showToast('Файл не соответствует формату Ленты JSON.');
-      return;
-    }
-    setViewZoom(null);
-    setDraftTimeline(() => sanitized);
-    setCenterYear(computeInitialCenterYear(sanitized));
-    setSelectedStoryId(null);
-    setModalStoryId(null);
-    showToast('Лента импортирована. Для отмены нажмите Ctrl + Z.');
-  };
   function onReplaceStoryText(ids: string[], field: StoryTextField, find: string, replacement: string) {
-    if (canEdit) setDraftTimeline((prev) => operations.replaceTimelineText(prev, ids, field, find, replacement));
+    if (canEdit)
+      setDraftTimeline((prev) => operations.replaceTimelineText(prev, ids, field, find, replacement));
   }
   function onBulkTags(ids: string[], tags: string[], remove: boolean) {
     if (canEdit) setDraftTimeline((prev) => operations.bulkTags(prev, ids, tags, remove));

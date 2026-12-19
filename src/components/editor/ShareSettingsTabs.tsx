@@ -1,3 +1,6 @@
+import { newInvitationCode } from '../../domain/timeline/schemas';
+import { serializeTimeline } from '../../features/timeline-import-export/importTimeline';
+import { isLocalOnlyTimeline } from '../../domain/permissions/accessPolicy';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -70,9 +73,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
       : 'https://lenta.app/';
   const shareUrl = `${baseUrl}?timeline=${encodeURIComponent(timeline.id)}`;
   const embedCode = `<iframe src="${shareUrl}&embed=1" width="100%" height="620" style="border:0;border-radius:8px;" allowfullscreen title="${timeline.title.replace(/"/g, '&quot;')}"></iframe>`;
-  const isLocalOnlyTimeline = Boolean(
-    timeline.isDemo || timeline.ownerId === 'guest' || timeline.ownerId === 'demo'
-  );
+  const localOnly = isLocalOnlyTimeline(timeline);
 
   const copyText = async (text: string, key: string) => {
     try {
@@ -111,14 +112,8 @@ export const ShareTab: React.FC<ShareTabProps> = ({
   };
 
   const handleExportJson = () => {
-    const payload = {
-      schemaVersion: 1,
-      exportedAt: new Date().toISOString(),
-      app: 'lenta',
-      timeline,
-    };
     downloadFile(
-      JSON.stringify(payload, (key, value) => key === 'textState' ? undefined : value, 2),
+      serializeTimeline(timeline),
       `${timeline.title.replace(/[^\wа-яА-ЯёЁ-]+/g, '_') || 'lenta'}.json`,
       'application/json;charset=utf-8'
     );
@@ -138,6 +133,8 @@ export const ShareTab: React.FC<ShareTabProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      if (file.size > 10 * 1024 * 1024 &&
+          !window.confirm('Файл больше 10 МБ. Его загрузка может занять время и память. Продолжить?')) return;
       const text = await file.text();
       onImportJson(JSON.parse(text));
 
@@ -163,7 +160,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
           <ImageIcon size={17}/>Предпросмотр и экспорт PNG
         </button>
         {previewOpen && <PosterPreview timeline={timeline} onClose={() => setPreviewOpen(false)} />}
-        <p className="text-xs text-neutral-400">В предпросмотре доступны и скрытые события. Для переноса проекта со всеми настройками выберите JSON.</p>
+        <p className="text-xs text-neutral-400">В предпросмотре доступны и скрытые события. JSON переносит содержимое и оформление. Изменение доступа нужно подтвердить отдельно.</p>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -251,7 +248,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
             {copiedKey === 'id' ? 'Готово' : 'ID'}
           </button>
         </div>
-        {isLocalOnlyTimeline && !timeline.isDemo && (
+        {localOnly && !timeline.isDemo && (
           <p className="text-[11px] leading-relaxed text-amber-700">
             Эта шкала сейчас сохранена только в этом браузере. Войдите и нажмите «Сохранить», чтобы получить облачную ссылку для других.
           </p>
@@ -261,7 +258,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
             Это демо-шкала. Ссылка откроет демо-версию. Чтобы поделиться своей шкалой, сохраните её как отдельную.
           </p>
         )}
-        {!isLocalOnlyTimeline && isSignedIn && (
+        {!localOnly && isSignedIn && (
           <button
             type="button"
             onClick={() => {
@@ -293,7 +290,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
           </label>
         </div>
         <p className="text-[11px] leading-relaxed text-neutral-600">
-          После включения откройте список участников вверху. Там можно показать QR-код, начать урок и назначить задания группам.
+          Отключение останавливает редактирование. Участники сохраняют доступ к просмотру приватной ленты до исключения из списка. После включения откройте список участников вверху. Там можно показать QR-код, начать урок и назначить задания группам.
         </p>
 
         {!isSignedIn && (
@@ -315,14 +312,14 @@ export const ShareTab: React.FC<ShareTabProps> = ({
                   type="text"
                   value={codeDraft}
                   onChange={(e) => setCodeDraft(e.target.value)}
-                  placeholder="Код доступа (минимум 6 символов)"
+                  placeholder="Код доступа (6–32 символа)"
                   aria-label="Секретный код группового редактирования"
                   className="w-full rounded-md border border-neutral-300 bg-white py-1.5 pr-2.5 pl-8 text-xs font-timeline-mono text-neutral-900"
                 />
               </div>
               <button
                 type="button"
-                disabled={savingCode || codeDraft.trim().length < 6}
+                disabled={savingCode || !newInvitationCode.safeParse(codeDraft).success}
                 onClick={async () => {
                   setSavingCode(true);
                   try {
@@ -336,6 +333,7 @@ export const ShareTab: React.FC<ShareTabProps> = ({
                 {savingCode ? '...' : 'Сохранить код'}
               </button>
             </div>
+            {codeDraft.trim().length > 32 && <p role="alert">Максимальная длина кода — 32 символа.</p>}
             <p className="text-[11px] text-neutral-500">
               Передайте участникам ID шкалы и этот код. Для безопасности используйте неочевидный код и меняйте его при необходимости.
             </p>

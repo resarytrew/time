@@ -1,3 +1,4 @@
+import { itemAt } from '../../utils/array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Story, TimelineDate } from '../../types/timeline';
@@ -30,11 +31,11 @@ test('Порядок — хронология начинается с пусто
   assert.notDeepEqual(slots.slice(8), events);
   const filled = place(place(slots, 8, 0, 'order'), 9, 1, 'order');
   const swapped = place(filled, 1, 0, 'order');
-  assert.equal(swapped[0], slots[9]);
-  assert.equal(swapped[1], slots[8]);
-  assert.equal(place(swapped, 1, 8, 'order')[8], slots[8]);
+  assert.equal(itemAt(swapped, 0), itemAt(slots, 9));
+  assert.equal(itemAt(swapped, 1), itemAt(slots, 8));
+  assert.equal(itemAt(place(swapped, 1, 8, 'order'), 8), itemAt(slots, 8));
   assert.equal(place(swapped, 0, -1, 'order'), swapped);
-  assert.equal(slots[0], null);
+  assert.equal(itemAt(slots, 0), null);
   assert.deepEqual(events, original);
 });
 
@@ -45,8 +46,8 @@ test('Ошибка — для каждого размера и исходной 
       const values = [(i + 0.1) / size, 0.75];
       const slots = initialSlots('mistake', original, () => values.shift()!);
       const moved = slots.filter((s, k) => Math.abs(original.indexOf(s!) - k) >= 2);
-      assert.deepEqual(moved, [original[i]]);
-      assert.deepEqual(place(slots, slots.indexOf(original[i]), i, 'mistake'), original);
+      assert.deepEqual(moved, [itemAt(original, i)]);
+      assert.deepEqual(place(slots, slots.indexOf(itemAt(original, i)), i, 'mistake'), original);
     }
   }
 });
@@ -77,7 +78,7 @@ test('Новая пара включает новое событие и не в�
   const pool = events.slice(0, 3);
   const pair = sample(pool, 2, 'earlier', pool.slice(0, 2));
   assert.equal(pair.length, 2);
-  assert.equal(pair[1], pool[2]);
+  assert.equal(itemAt(pair, 1), itemAt(pool, 2));
   assert.equal(new Set(pair).size, 2);
 });
 

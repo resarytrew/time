@@ -9,12 +9,13 @@
     "sync": "node --import tsx server/sync.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "eslint src server tests vite.config.ts firestore.rules --max-warnings 0",
+    "lint": "eslint src server tests playwright.config.ts vite.config.ts firestore.rules --max-warnings 0",
     "typecheck": "node node_modules/typescript7/bin/tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test:browser": "playwright test",
     "test:presence": "firebase emulators:exec --only database --project demo-lenta \"node --import tsx --test tests/presence.rules.test.ts\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-lenta \"node --import tsx --test tests/firestore.rules.test.ts\"",
-    "check": "npm run typecheck && npm run lint && npm test && npm run test:rules && npm run test:presence && npm run build"
+    "check": "npm run typecheck && npm run lint && npm test && npm run test:browser && npm run test:rules && npm run test:presence && npm run build"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -41,12 +42,14 @@
   "devDependencies": {
     "@eslint/js": "10",
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "1.65.2",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.0",
+    "eslint-plugin-react-hooks": "7.1.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3",

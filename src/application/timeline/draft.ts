@@ -1,6 +1,6 @@
 import { editHistory, type EditHistory, type EditAction } from '../../utils/editHistory';
 import type { TimelineData } from '../../types/timeline';
-import { equal, mergeTimeline, takeRemote, type Conflict } from './merge';
+import { currentConflicts, equal, mergeTimeline, takeRemote, type Conflict } from './merge';
 import { assignCloudIdentity } from './projects';
 
 export interface DraftState {
@@ -26,12 +26,16 @@ export function openDraft(t: TimelineData, serverRevision: number | null = null,
 export function editDraft(state: DraftState, action: EditAction<TimelineData>): DraftState {
   const history = editHistory(state.history, action);
   if (history === state.history) return state;
+  const isDirty = !equal(history.current, state.savedTimeline);
   return {
     ...state,
     history,
     revision: state.revision + 1,
-    conflicts: action.type === 'reset' || equal(history.current, state.savedTimeline) ? [] : state.conflicts,
-    isDirty: !equal(history.current, state.savedTimeline),
+    conflicts:
+      action.type === 'reset' || !isDirty
+        ? []
+        : currentConflicts(state.conflicts, history.current, state.savedTimeline),
+    isDirty,
   };
 }
 // Acknowledgements advance only the submitted baseline. Rebind every undo/redo
@@ -62,42 +66,38 @@ export function acknowledgeSave(
 export function receiveRemote(
   state: DraftState,
   remote: TimelineData,
-  version: number,
+  version: number | null,
   recover?: TimelineData,
 ): DraftState {
-  if (remote.id !== state.savedTimeline.id || (!recover && version <= (state.serverRevision ?? -1))) return state;
+  if (
+    remote.id !== state.savedTimeline.id ||
+    (!recover && (version === null || version <= (state.serverRevision ?? -1)))
+  )
+    return state;
   const baseline = state.savedTimeline;
   const { timeline, conflicts } = mergeTimeline(baseline, recover ?? state.history.current, remote);
   const rebase = (t: TimelineData) => mergeTimeline(baseline, t, remote, true).timeline;
-  const pending = new Map<string, Conflict>();
-  for (const c of state.conflicts) {
-    const [kind, id, key] = c.path;
-    function at(t: TimelineData) {
-      const part = t[kind as keyof TimelineData];
-      if (!id) return part;
-      if (Array.isArray(part)) {
-        const item = part.find((row) => row.id === id);
-        return key ? (item as unknown as Record<string, unknown>)?.[key] : item;
-      }
-      return (part as unknown as Record<string, unknown>)[id];
-    }
-    const local = at(timeline),
-      incoming = at(remote);
-    if (!equal(local, incoming)) pending.set(c.path.join('/'), { ...c, local, remote: incoming });
-  }
-  for (const conflict of conflicts) pending.set(conflict.path.join('/'), conflict);
   const isDirty = !equal(timeline, remote);
   return {
     ...state,
     savedTimeline: remote,
     serverRevision: version,
     isDirty,
-    conflicts: isDirty ? [...pending.values()] : [],
-    history: { past: state.history.past.map(rebase), current: timeline, future: state.history.future.map(rebase) },
+    conflicts: isDirty ? currentConflicts([...state.conflicts, ...conflicts], timeline, remote) : [],
+    history: {
+      past: state.history.past.map(rebase),
+      current: timeline,
+      future: state.history.future.map(rebase),
+    },
   };
 }
 
 export function resolveConflict(state: DraftState, conflict: Conflict, useRemote: boolean): DraftState {
+  if (!state.conflicts.includes(conflict)) return state;
   const next = useRemote ? editDraft(state, { type: 'edit', update: (t) => takeRemote(t, conflict) }) : state;
-  return { ...next, revision: next.revision + 1, conflicts: next.conflicts.filter((c) => c !== conflict) };
+  return {
+    ...next,
+    revision: state.revision + 1,
+    conflicts: next.conflicts.filter((c) => c.path.join('/') !== conflict.path.join('/')),
+  };
 }

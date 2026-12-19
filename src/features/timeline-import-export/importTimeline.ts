@@ -1,18 +1,30 @@
 import { createBlankTimeline } from '../../data/demoTimeline';
 import type { TimelineData } from '../../types/timeline';
 import { dateToDecimalYear, fromHistoricalYear } from '../../domain/time/calendar';
-import { importSchema } from '../../infrastructure/validation/timelineSchema';
+import { backupSchema, importSchema } from '../../domain/timeline/schemas';
 import { normalizeStoryGroup } from '../../utils/storyGroups';
-import { includeProcessBounds, processLinkIssue } from '../../domain/timeline/processes';
+import { validateTimeline } from '../../domain/timeline/timelineValidation';
+import { includeProcessBounds } from '../../domain/timeline/processes';
 import { includeStoryBounds } from '../../domain/timeline/timelineOperations';
+
+export function serializeTimeline(timeline: TimelineData) {
+  return JSON.stringify(
+    { schemaVersion: 1, exportedAt: new Date().toISOString(), app: 'lenta', timeline },
+    (key, value) => (key === 'textState' ? undefined : value),
+    2,
+  );
+}
 
 export function sanitizeImportedTimeline(
   input: unknown,
   current: TimelineData,
   currentUserId: string,
+  importAccess = false,
 ): TimelineData | null {
   const candidate = input && typeof input === 'object' && 'timeline' in input ? input.timeline : input;
-  const result = importSchema.safeParse(candidate);
+  const versioned = !!input && typeof input === 'object' && 'timeline' in input && 'schemaVersion' in input;
+  if (versioned && input.schemaVersion !== 1) return null;
+  const result = (versioned ? backupSchema : importSchema).safeParse(candidate);
   if (!result.success) return null;
   const raw = result.data;
   const bound = (value: number | undefined, fallback: number) =>
@@ -40,7 +52,10 @@ export function sanitizeImportedTimeline(
       timeSystem: 'astronomical-v1',
       startYear,
       endYear,
-      privacy: raw.privacy ?? current.privacy,
+      privacy: importAccess ? (raw.privacy ?? current.privacy) : current.privacy,
+      groupEditEnabled: importAccess
+        ? (raw.groupEditEnabled ?? current.groupEditEnabled)
+        : current.groupEditEnabled,
       opensAt: raw.opensAt ?? current.opensAt,
       look: { ...current.look, ...raw.look },
       settings: { ...current.settings, ...raw.settings },
@@ -50,5 +65,6 @@ export function sanitizeImportedTimeline(
     },
     stories,
   );
-  return processLinkIssue(timeline) ? null : includeProcessBounds(timeline);
+  const normalized = includeProcessBounds(timeline);
+  return validateTimeline(normalized) ? null : normalized;
 }

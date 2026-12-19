@@ -10,7 +10,7 @@ import {
 } from '../../application/timeline/draft';
 import type { TimelineData } from '../../types/timeline';
 
-function createDraftStore(initial: TimelineData) {
+export function createDraftStore(initial: TimelineData) {
   let state = openDraft(initial);
   const listeners = new Set<() => void>();
   const publish = (next: DraftState) => {
@@ -31,20 +31,17 @@ function createDraftStore(initial: TimelineData) {
       publish(openDraft(t, revision, state.session + 1)),
     setDraftTimeline(value: TimelineData | ((prev: TimelineData) => TimelineData)) {
       publish(
-        editDraft(state, typeof value === 'function' ? { type: 'edit', update: value } : { type: 'reset', value }),
+        editDraft(
+          state,
+          typeof value === 'function' ? { type: 'edit', update: value } : { type: 'reset', value },
+        ),
       );
     },
     receive(t: TimelineData, version: number) {
       publish(receiveRemote(state, t, version));
     },
     recover(base: TimelineData, current: TimelineData, conflicts: Conflict[]) {
-      if (
-        state.isDirty ||
-        state.serverRevision === null ||
-        base.id !== state.savedTimeline.id ||
-        current.id !== base.id
-      )
-        return;
+      if (state.isDirty || base.id !== state.savedTimeline.id || current.id !== base.id) return;
       publish(
         receiveRemote(
           { ...state, savedTimeline: base, conflicts },

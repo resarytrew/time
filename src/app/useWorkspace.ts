@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLesson } from '../features/timeline-sharing/useLesson';
 import { assignmentIssue } from '../features/timeline-sharing/lesson';
 import { useRecovery } from '../features/timeline-editor/useRecovery';
@@ -8,12 +8,13 @@ import { useTimelineEdits } from '../features/timeline-editor/useTimelineEdits';
 import { useSharing } from '../features/timeline-sharing/useSharing';
 import { useAccess } from '../features/timeline-sharing/access';
 import { useWorkspaceUI } from './useWorkspaceUI';
-import { useProjects, useInitialProject } from './useProjects';
+import { useInitialProject } from './useProjectLink';
+import { useUnsavedGuard } from './useUnsavedGuard';
+import { useProjects } from './useProjects';
 import { useProjectSave } from './useProjectSave';
 
 export function useWorkspace() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<(() => void | Promise<void>) | null>(null);
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -23,21 +24,15 @@ export function useWorkspace() {
 
   const reportError = useCallback(
     (err: unknown, fallback: string) => {
-      console.error(fallback, err);
-      const message = err instanceof Error && err.message ? err.message : fallback;
+      const message =
+        err instanceof Error && err.message && !('code' in err) && !('issues' in err)
+          ? err.message
+          : fallback;
       showToast(message);
     },
     [showToast],
   );
 
-  const executeAction = useCallback(
-    (action: () => void | Promise<void>) => {
-      void Promise.resolve()
-        .then(action)
-        .catch((err) => reportError(err, 'Не удалось выполнить действие.'));
-    },
-    [reportError],
-  );
   const {
     user,
     authReady,
@@ -56,15 +51,17 @@ export function useWorkspace() {
   } = useAuth(showToast);
   const { initialDemo, requestedTimelineId, isEmbedMode } = useInitialProject();
   const draft = useDraft(initialDemo);
-  const { isDirty, savedTimeline, setDraftTimeline } = draft;
+  const { savedTimeline, setDraftTimeline } = draft;
   const role = useAccess(draft.draftTimeline, user, isEmbedMode);
   const shared = !!user && role.canEdit && draft.serverRevision !== null && !!savedTimeline.groupEditEnabled;
   const room = useLesson(savedTimeline.id, user, shared, role.isOwner);
   const access = { ...role, canEdit: role.canEdit && !room.locked };
   useRecovery(draft, user?.uid, role.canEdit, showToast);
+  const { pendingAction, runWithUnsavedGuard, cancelPending, discardAndContinue, saveAndContinue } =
+    useUnsavedGuard(draft, user?.uid, reportError);
   const ui = useWorkspaceUI(draft.draftTimeline, access.canEdit, !!pendingAction);
   const signal = useRef('');
-  useEffect(() => {
+  const followTeacher = useEffectEvent(() => {
     if (room.student && room.lesson.active && room.lesson.signal && room.lesson.signal !== signal.current) {
       ui.setModalStoryId(null);
       ui.setModalProcessId(null);
@@ -74,16 +71,11 @@ export function useWorkspace() {
       ui.setViewerMode('2d');
       showToast('Учитель показал фрагмент ленты');
     }
-  }, [room.student, room.lesson, showToast]);
+  });
+  useEffect(() => {
+    followTeacher();
+  }, [room.student, room.lesson]);
   const context = { user, draft, ui, access, showToast, reportError };
-  const runWithUnsavedGuard = (action: () => void | Promise<void>) => {
-    if (isDirty) {
-      setPendingAction(() => action);
-    } else {
-      executeAction(action);
-    }
-  };
-
   const projects = useProjects(context, authReady, requestedTimelineId, runWithUnsavedGuard, authVersion);
   const sync = useProjectSave(context, projects, room.student ? room.lesson : undefined);
   const { handleSave, handleUndo, isSaving } = sync;
@@ -105,21 +97,6 @@ export function useWorkspace() {
     },
     propose: room.student && room.lesson.active && room.lesson.review ? room.propose : undefined,
   });
-  function cancelPending() {
-    setPendingAction(null);
-  }
-  function resume() {
-    if (!pendingAction) return;
-    cancelPending();
-    executeAction(pendingAction);
-  }
-  async function saveAndContinue() {
-    if ((await handleSave()) && !draft.hasPendingEdits()) resume();
-  }
-  function discardAndContinue() {
-    setDraftTimeline(savedTimeline);
-    resume();
-  }
   return {
     user,
     authDialogOpen,
@@ -138,8 +115,10 @@ export function useWorkspace() {
     showToast,
     pendingAction,
     runWithUnsavedGuard,
-    saveAndContinue,
-    discardAndContinue,
+    saveAndContinue: () => saveAndContinue(handleSave),
+    discardAndContinue: () => {
+      if (!isSaving) discardAndContinue();
+    },
     cancelPending,
     draft,
     ui,

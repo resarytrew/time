@@ -1,5 +1,5 @@
 import { getDatabase, onDisconnect, onValue, ref, remove, set } from 'firebase/database';
-import { db } from '../../firebase';
+import { app } from '../../firebaseApp';
 
 // Opaque per-tab liveness only. Names, timeline IDs and edit coordinates
 // remain behind the Firestore ACL even when this optional service is used.
@@ -9,7 +9,7 @@ export function connections(
   session: string,
   notify: (key: string, online: boolean) => void,
 ) {
-  const database = getDatabase(db.app, url);
+  const database = getDatabase(app, url);
   const here = ref(database, 'connections/' + uid + '/' + session);
   let closed = false;
   const stop = onValue(ref(database, '.info/connected'), (snap) => {

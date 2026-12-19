@@ -1,10 +1,9 @@
-import { Comments } from '../../../features/timeline-sharing/Comments';
-import { EditingPeers } from '../../../features/timeline-sharing/Live';
+import { lazy, Suspense, useState } from 'react';
+import { useLive, EditingPeers } from '../../../features/timeline-sharing/Live';
 import { useSharedStory } from '../../../features/timeline-sharing/useSharedStory';
 import { ProcessSelect } from '../ProcessSelect';
 import { copyStory } from '../../../utils/copyStory';
 import { normalizeStoryGroup } from '../../../utils/storyGroups';
-import { useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Folder, Trash2 } from 'lucide-react';
 import type { Story } from '../../../types/timeline';
 import { dateToDecimalYear } from '../../../utils/dateUtils';
@@ -12,7 +11,12 @@ import { StoryMediaSection } from './StoryMediaSection';
 import { StoryDateSection } from './StoryDateSection';
 import type { StoriesTabProps, StoryEditor } from './useStoryEditor';
 
+const Comments = lazy(() =>
+  import('../../../features/timeline-sharing/Comments').then(({ Comments }) => ({ default: Comments })),
+);
+
 export function StoryForm({ editor, props }: { editor: StoryEditor; props: StoriesTabProps }) {
+  const live = useLive();
   const { sortedStories, activeStory, activeIndex } = editor;
   const {
     timeline,
@@ -26,11 +30,11 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
   } = props;
   const [groupDraft, setGroupDraft] = useState<{ storyId: string; name: string; ids: string[] } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const shared=useSharedStory(activeStory??undefined,onUpdateStory);
+  const shared = useSharedStory(activeStory ?? undefined, onUpdateStory);
   if (!activeStory) return null;
   const duplicateStory = () => {
     const copy = copyStory(activeStory, currentUserId);
-    if(!onAddStory(copy)) return;
+    if (!onAddStory(copy)) return;
     onSelectStory(copy.id);
     onFocusStoryDate(copy.sortKey);
   };
@@ -42,8 +46,8 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
   };
 
   return (
-    <div className="space-y-5" onFocus={e=>shared.focus(e.target.id)} onBlur={shared.blur}>
-      <EditingPeers id={activeStory.id}/>
+    <div className="space-y-5" onFocus={(e) => shared.focus(e.target.id)} onBlur={shared.blur}>
+      <EditingPeers id={activeStory.id} />
       {/* Top bar: Все события + Prev/Next arrows + Add Story */}
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-neutral-200">
         <button
@@ -95,8 +99,13 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
       >
         <Copy size={14} /> Дублировать событие
       </button>
-      <ProcessSelect timeline={timeline} value={activeStory.processId ?? ''} story={activeStory}
-        onChange={id => updateField({ processId: id || undefined })} onOpen={props.onOpenProcesses} />
+      <ProcessSelect
+        timeline={timeline}
+        value={activeStory.processId ?? ''}
+        story={activeStory}
+        onChange={(id) => updateField({ processId: id || undefined })}
+        onOpen={props.onOpenProcesses}
+      />
       {timeline.categories.some((category) => category.id === activeStory.categoryId) && (
         <div className="rounded-lg border border-neutral-200 p-3 text-xs text-neutral-800">
           <button
@@ -113,7 +122,10 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
                       name,
                       ids: name
                         ? sortedStories
-                            .filter((story) => story.categoryId === activeStory.categoryId && story.groupName === name)
+                            .filter(
+                              (story) =>
+                                story.categoryId === activeStory.categoryId && story.groupName === name,
+                            )
                             .map((story) => story.id)
                         : [activeStory.id],
                     },
@@ -154,7 +166,9 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
                       />
                       <span>
                         {story.title}
-                        {story.groupName && story.groupName !== activeStory.groupName ? ` · ${story.groupName}` : ''}
+                        {story.groupName && story.groupName !== activeStory.groupName
+                          ? ` · ${story.groupName}`
+                          : ''}
                       </span>
                     </label>
                   ))}
@@ -211,7 +225,11 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
           className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-900 focus:border-blue-500 focus:outline-none"
         />
       </div>
-      <StoryDateSection activeStory={activeStory} updateField={updateField} onFocusStoryDate={onFocusStoryDate} />{' '}
+      <StoryDateSection
+        activeStory={activeStory}
+        updateField={updateField}
+        onFocusStoryDate={onFocusStoryDate}
+      />{' '}
       {/* Introduction */}
       <div>
         <label htmlFor="edit-story-intro" className="block text-xs font-semibold text-neutral-700 mb-1">
@@ -298,7 +316,11 @@ export function StoryForm({ editor, props }: { editor: StoryEditor; props: Stori
           className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-none"
         />
       </div>
-      <Comments storyId={activeStory.id}/>
+      {live && (
+        <Suspense fallback={null}>
+          <Comments storyId={activeStory.id} />
+        </Suspense>
+      )}
       {/* Delete Story with safe inline confirmation */}
       <div className="border-t border-neutral-200 pt-4">
         {confirmDeleteId === activeStory.id ? (

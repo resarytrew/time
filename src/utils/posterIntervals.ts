@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import { block, sans, type Context } from './posterCanvas';
 
 export type Interval = { name: string; range: string; left: number; right: number; key?: string; point?: boolean };
@@ -61,12 +62,13 @@ export function packedCenters(anchors: number[], sizes: number[], length: number
   const groups: { target: number; count: number }[] = [];
   let cursor = 0;
   anchors.forEach((p, i) => {
-    const center = cursor + sizes[i] / 2;
+    const size = itemAt(sizes, i);
+    const center = cursor + size / 2;
     offsets.push(center);
-    cursor += sizes[i];
+    cursor += size;
     let target = p - center,
       count = 1;
-    while (groups.length && groups[groups.length - 1].target > target) {
+    while ((groups.at(-1)?.target ?? -Infinity) > target) {
       const last = groups.pop()!;
       target = (last.target * last.count + target * count) / (last.count + count);
       count += last.count;
@@ -75,6 +77,6 @@ export function packedCenters(anchors: number[], sizes: number[], length: number
   });
   let index = 0;
   return groups.flatMap((g) =>
-    Array.from({ length: g.count }, () => offsets[index++] + Math.max(0, Math.min(length - total, g.target))),
+    Array.from({ length: g.count }, () => itemAt(offsets, index++) + Math.max(0, Math.min(length - total, g.target))),
   );
 }

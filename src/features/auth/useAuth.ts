@@ -12,7 +12,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../../firebase';
+import { auth, googleProvider } from '../../firebaseApp';
 
 export function useAuth(showToast: (message: string) => void) {
   const [user, setUser] = useState<User | null>(null);

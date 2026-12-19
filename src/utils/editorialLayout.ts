@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import type { TimelineData, TimelineDate } from '../types/timeline';
 import { dateToDecimalYear, yearLabel, astronomicalYear } from '../domain/time/calendar';
 import { formatTimelineDate, RUSSIAN_MONTHS_GEN, RUSSIAN_MONTHS_NOM } from './dateUtils';
@@ -38,7 +39,7 @@ export function splitEvenly<T>(items: T[], count: number) {
 function dateParts(start: TimelineDate, end: TimelineDate | null) {
   const year = yearLabel(astronomicalYear(start));
   const when = (d: TimelineDate) =>
-    d.month ? (d.day ? d.day + ' ' + RUSSIAN_MONTHS_GEN[d.month - 1] : RUSSIAN_MONTHS_NOM[d.month - 1]) : '';
+    d.month ? (d.day ? d.day + ' ' + itemAt(RUSSIAN_MONTHS_GEN, d.month - 1) : itemAt(RUSSIAN_MONTHS_NOM, d.month - 1)) : '';
   if (!end) return { year, day: when(start) };
   const last = yearLabel(astronomicalYear(end));
   const day = when(start),
@@ -114,7 +115,7 @@ export function editorialLayout(t: TimelineData, style: EditorialStyle, edits: E
     return { ...s, label };
   });
   function rangeOf(part: typeof items) {
-    if (!part.length) return '';
+    if (!part[0]) return '';
     const from = astronomicalYear(part[0].source.startDate);
     const to = Math.max(...part.map((s) => astronomicalYear(s.end ?? s.source.startDate)));
     return yearLabel(from) + (from === to ? '' : '—' + yearLabel(to));
@@ -136,8 +137,8 @@ export function editorialLayout(t: TimelineData, style: EditorialStyle, edits: E
     t.introImage ||
     items.find((s) => s.image)?.image;
   const chapters = splitEvenly(items, edits.chapterCount ?? Math.ceil(items.length / 5)).map((group, i) => {
-    const start = group[0],
-      last = group[group.length - 1];
+    const start = itemAt(group, 0),
+      last = itemAt(group, group.length - 1);
     const preset = demo && ['st_sputnik', 'st_salyut', 'st_hubble'][i] === start.source.id;
     const period = t.periods.find(
       (p) =>

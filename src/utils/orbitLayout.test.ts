@@ -1,3 +1,4 @@
+import { itemAt } from './array';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoTimeline } from '../data/demoTimeline';
@@ -10,22 +11,22 @@ function fixture() {
   t.title = 'Владимир Мономах. Жизнь и правление';
   t.isDemo = false;
   t.stories = Array.from({ length: 29 }, (_, i) => ({
-    ...t.stories[0],
+    ...itemAt(t.stories, 0),
     id: 's' + i,
     startDate: yearDate(1053 + Math.floor((i * 72) / 28)),
     endDate: null,
   }));
   t.periods = [1053, 1066, 1078, 1094, 1113].map((year, i) => ({
-    ...t.periods[0],
+    ...itemAt(t.periods, 0),
     id: 'p' + i,
     startDate: yearDate(year),
-    endDate: yearDate([1066, 1078, 1094, 1113, 1125][i]),
+    endDate: yearDate(itemAt([1066, 1078, 1094, 1113, 1125], i)),
   }));
   t.processes = [1090, 1100].map((year, i) => ({
     id: 'h' + i,
     description: '',
     title: 'Походы',
-    categoryId: t.categories[0].id,
+    categoryId: itemAt(t.categories, 0).id,
     startDate: yearDate(year),
     endDate: yearDate(1110),
   }));
@@ -42,8 +43,8 @@ test('one dial carries every event and true calendar intervals including transit
   assert.equal(m.range, '1053–1125');
   assert.equal(m.outer.count, 1);
   assert.equal(m.inner.count, 2);
-  assert.equal(m.outer.arcs[0].until, m.outer.arcs[1].from);
-  assert.equal(m.inner.arcs[0].until, 1111);
+  assert.equal(itemAt(m.outer.arcs, 0).until, itemAt(m.outer.arcs, 1).from);
+  assert.equal(itemAt(m.inner.arcs, 0).until, 1111);
   for (const e of m.events) {
     assert.equal(e.angle, m.ticks.find((tick) => tick.time === e.from)?.angle);
     assert.equal(e.showDate, false);
@@ -52,8 +53,8 @@ test('one dial carries every event and true calendar intervals including transit
 });
 test('orbit edits affect the dial, linked colours and legend but leave the project intact', () => {
   const t = fixture(),
-    category = 'category:' + t.categories[0].id;
-  t.stories[2].processId = 'h0';
+    category = 'category:' + itemAt(t.categories, 0).id;
+  itemAt(t.stories, 2).processId = 'h0';
   const before = structuredClone(t);
   const m = layout(t, {
     entries: {
@@ -68,10 +69,10 @@ test('orbit edits affect the dial, linked colours and legend but leave the proje
   });
   assert.equal(m.start, 1050);
   assert.equal(m.outer.arcs.length, 4);
-  assert.equal(m.outer.arcs[0].name, 'Детство');
-  assert.equal(m.outer.arcs[0].color, '#34737f');
-  assert.equal(m.categories[0].title, 'Княжения');
-  assert.equal(m.inner.arcs[1].until, 1116);
+  assert.equal(itemAt(m.outer.arcs, 0).name, 'Детство');
+  assert.equal(itemAt(m.outer.arcs, 0).color, '#34737f');
+  assert.equal(itemAt(m.categories, 0).title, 'Княжения');
+  assert.equal(itemAt(m.inner.arcs, 1).until, 1116);
   const event = m.events.find((e) => e.name === 'Новая подпись')!;
   assert.equal(event.color, '#ff1166');
   assert.equal(event.angle, m.angle(1102));
@@ -80,7 +81,7 @@ test('orbit edits affect the dial, linked colours and legend but leave the proje
 });
 test('periods alone, same-day events, BCE, months and very long timelines', () => {
   const t = fixture();
-  const original = t.stories[0];
+  const original = itemAt(t.stories, 0);
   t.stories = [];
   t.processes = [];
   assert.equal(layout(t).empty, false);
@@ -90,13 +91,13 @@ test('periods alone, same-day events, BCE, months and very long timelines', () =
   const one = layout(t);
   assert.equal(one.range, '1 до н.э.');
   assert.equal(one.ticks.length, 12);
-  assert.equal(one.events[0].angle, one.events[1].angle);
-  assert.ok(one.events[0].showDate);
-  t.stories[1].startDate = yearDate(2);
+  assert.equal(itemAt(one.events, 0).angle, itemAt(one.events, 1).angle);
+  assert.ok(itemAt(one.events, 0).showDate);
+  itemAt(t.stories, 1).startDate = yearDate(2);
   assert.deepEqual(
     layout(t).ticks.map((t) => t.label),
     ['1 до н.э.', '1', '2'],
   );
-  t.stories[0].startDate = yearDate(-999999);
+  itemAt(t.stories, 0).startDate = yearDate(-999999);
   assert.ok(layout(t).ticks.length < 250);
 });

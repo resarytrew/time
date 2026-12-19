@@ -32,10 +32,11 @@ export function CommandWheel({ items, point, onDismiss }: Props) {
   };
   const run = (index: number) => {
     onDismiss();
-    items[index].run();
+    items[index]?.run();
   };
   useEffect(() => {
-    const el = menu.current!;
+    const el = menu.current;
+    if (!el) return;
     el.focus({ preventScroll: true });
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -46,12 +47,14 @@ export function CommandWheel({ items, point, onDismiss }: Props) {
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
-  }, []);
+  }, [count]);
   const angle = (x: number, y: number) => {
     const rect = menu.current!.getBoundingClientRect();
     return (Math.atan2(y - rect.top - rect.height / 2, x - rect.left - rect.width / 2) * 180) / Math.PI;
   };
   const transition = reduced ? { duration: 0 } : spring;
+  const command = items[active];
+  if (!command) return null;
   return (
     <LazyMotion features={domAnimation}>
       <m.div
@@ -141,10 +144,10 @@ export function CommandWheel({ items, point, onDismiss }: Props) {
         <button
           className="wheel-center"
           tabIndex={-1}
-          aria-label={'Выполнить команду «' + items[active].title + '»'}
+          aria-label={'Выполнить команду «' + command.title + '»'}
           onClick={() => run(active)}
         >
-          <span>{items[active].title}</span>
+          <span>{command.title}</span>
         </button>
       </m.div>
     </LazyMotion>

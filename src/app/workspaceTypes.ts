@@ -7,7 +7,7 @@ interface DraftModel extends DraftState {
   draftTimeline: TimelineData;
   hasPendingEdits(): boolean;
   snapshot(): DraftState;
-  receive(t:TimelineData, version:number):void;
+  receive(t: TimelineData, version: number): void;
   activateDraft(t: TimelineData, revision: number | null): void;
   acceptSave(sent: DraftState, t: TimelineData, revision: number | null): boolean;
   setDraftTimeline(value: TimelineData | ((current: TimelineData) => TimelineData)): void;
@@ -30,7 +30,8 @@ export interface WorkspaceContext {
   reportError(error: unknown, fallback: string): void;
 }
 export interface ProjectListActions {
-  setUserTimelines(timelines: TimelineData[]): void;
+  refreshProjects(): Promise<void>;
+  updateSummary(saved: TimelineData): void;
   setSaveStatusText(status: string): void;
 }
 export interface HeaderModel {
@@ -40,7 +41,7 @@ export interface HeaderModel {
   isEmbedMode: boolean;
   runWithUnsavedGuard(action: () => Promise<void>): void;
   isSaving: boolean;
-  handleSave(): Promise<TimelineData | null>;
+  handleSave(): Promise<import('../application/timeline/projects').SaveResult>;
   handleUndo(): void;
   draft: Pick<DraftModel, 'history' | 'draftTimeline' | 'isDirty' | 'changeHistory'>;
   projects: { saveStatusText: string };

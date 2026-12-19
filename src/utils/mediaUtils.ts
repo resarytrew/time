@@ -80,6 +80,7 @@ export function parseInlineLinks(paragraph: string): TextSegment[] {
   let match: RegExpExecArray | null;
 
   while ((match = regex.exec(paragraph)) !== null) {
+    if (!match[1] || !match[2]) continue;
     if (match.index > lastIndex) {
       segments.push({
         type: 'text',

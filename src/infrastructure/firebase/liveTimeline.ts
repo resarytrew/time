@@ -35,7 +35,7 @@ export function watchTimeline(
       options,
       (s) => {
         mark('parent', s.metadata);
-        meta = s.data();
+        meta = s.get('deleting') === true ? undefined : s.data();
         if (!meta && !s.metadata.fromCache) failed(new Error('Лента удалена'));
       },
       failed,
